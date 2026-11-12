@@ -1,0 +1,19 @@
+{
+  "name": "duelo-tatico",
+  "version": "1.0.0",
+  "description": "FPS tatico 1v1 no navegador: rodadas, economia, bomba. Servidor Node + WebSocket, cliente Three.js.",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "three": "0.160.0",
+    "ws": "^8.18.0"
+  },
+  "license": "MIT"
+}

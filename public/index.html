@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Duelo Tático — 1v1</title>
+  <meta name="description" content="FPS tático 1v1 no navegador: rodadas, economia, bomba e granadas.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three.module.min.js" } }
+  </script>
+</head>
+<body>
+  <!-- ======================= LOBBY ======================= -->
+  <div id="lobby">
+    <div class="lobby-bg"></div>
+    <main class="lobby-card">
+      <header class="brand">
+        <div class="logo-mark"></div>
+        <div>
+          <h1>DUELO <span>TÁTICO</span></h1>
+          <p class="tag">1v1 no navegador · mapa Vila Ocre</p>
+        </div>
+      </header>
+
+      <label class="field">
+        <span>Seu nome</span>
+        <input id="in-name" maxlength="16" autocomplete="nickname" placeholder="Jogador">
+      </label>
+
+      <div class="row">
+        <button id="btn-create" class="btn primary">Criar sala</button>
+        <button id="btn-quick" class="btn">Jogo rápido</button>
+      </div>
+
+      <div class="row join-row">
+        <input id="in-code" maxlength="4" placeholder="CÓDIGO" autocomplete="off" spellcheck="false">
+        <button id="btn-join" class="btn">Entrar</button>
+      </div>
+
+      <div id="lobby-error" class="error" role="alert"></div>
+
+      <section class="rooms">
+        <div class="rooms-head">
+          <h2>Salas abertas</h2>
+          <span id="rooms-status" class="muted"></span>
+        </div>
+        <div id="room-list" class="room-list"></div>
+      </section>
+
+      <div class="row">
+        <button id="btn-settings" class="btn ghost">Configurações</button>
+        <button id="btn-help" class="btn ghost">Controles</button>
+      </div>
+      <p class="foot muted">Crie uma sala e mande o código (ou o link) para o seu amigo.</p>
+    </main>
+  </div>
+
+  <!-- ======================= JOGO ======================= -->
+  <div id="game" hidden>
+    <canvas id="canvas"></canvas>
+
+    <div id="hud">
+      <canvas id="minimap" width="180" height="180"></canvas>
+
+      <div id="topbar">
+        <div class="score atk"><span class="team-tag" id="tag-atk">ATQ</span><b id="score-atk">0</b></div>
+        <div class="timer-box"><div id="timer">0:00</div><div id="phase-label"></div></div>
+        <div class="score def"><b id="score-def">0</b><span class="team-tag" id="tag-def">DEF</span></div>
+      </div>
+
+      <div id="killfeed"></div>
+      <div id="netinfo"></div>
+
+      <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="dot"></i></div>
+      <div id="hitmarker"></div>
+      <div id="target-name"></div>
+
+      <div id="center-msg"><div class="big"></div><div class="small"></div></div>
+      <div id="hint"></div>
+      <div id="progress" hidden><div class="label"></div><div class="bar"><div class="fill"></div></div></div>
+
+      <div id="vitals">
+        <div class="vital hp"><span class="ico">+</span><b id="hp-val">100</b></div>
+        <div class="vital armor"><span class="ico" id="armor-ico">◈</span><b id="armor-val">0</b></div>
+      </div>
+      <div id="money"><span>$</span><b id="money-val">0</b><div id="money-delta"></div></div>
+      <div id="team-badge"></div>
+
+      <div id="weapon-box">
+        <div id="inv-slots"></div>
+        <div id="weapon-name"></div>
+        <div id="ammo"><b id="ammo-mag">0</b><span id="ammo-res">/ 0</span></div>
+      </div>
+
+      <div id="chat">
+        <div id="chat-log"></div>
+        <input id="chat-input" maxlength="120" autocomplete="off" placeholder="Mensagem (Enter envia, Esc cancela)">
+      </div>
+
+      <div id="scope"><div class="lens"></div></div>
+      <div id="flash"></div>
+      <div id="smoke-overlay"></div>
+      <div id="dmg-vignette"></div>
+      <canvas id="dmg-dir"></canvas>
+      <div id="dead-overlay"><div class="title">Você morreu</div><div class="sub" id="dead-sub"></div></div>
+
+      <div id="buy-menu" class="panel" hidden>
+        <div class="panel-head">
+          <h2>Comprar</h2>
+          <div class="buy-money">$<b id="buy-money">0</b></div>
+          <button class="btn small" id="buy-close">Fechar (B)</button>
+        </div>
+        <div id="buy-grid"></div>
+        <p class="muted small-text">Clique no item ou use os números: categoria e depois o item. Tudo vem com munição completa.</p>
+      </div>
+
+      <div id="scoreboard" class="panel" hidden>
+        <div class="panel-head"><h2>Placar</h2><div id="sb-room"></div></div>
+        <table>
+          <thead><tr><th>Jogador</th><th>Time</th><th>Abates</th><th>Mortes</th><th>Ping</th></tr></thead>
+          <tbody id="sb-body"></tbody>
+        </table>
+        <div id="sb-specs" class="muted"></div>
+      </div>
+
+      <div id="pause" class="overlay">
+        <div class="panel pause-panel">
+          <h2 id="pause-title">Clique para jogar</h2>
+          <p class="muted" id="pause-room"></p>
+          <div class="share">
+            <input id="share-link" readonly>
+            <button class="btn small" id="btn-copy">Copiar link</button>
+          </div>
+          <div class="col">
+            <button class="btn primary" id="btn-resume">Jogar</button>
+            <button class="btn" id="btn-fullscreen">Tela cheia</button>
+            <button class="btn" id="btn-settings2">Configurações</button>
+            <button class="btn" id="btn-help2">Controles</button>
+            <button class="btn danger" id="btn-leave">Sair da sala</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= MODAIS ======================= -->
+  <div id="modal-settings" class="modal" hidden>
+    <div class="panel modal-panel">
+      <div class="panel-head"><h2>Configurações</h2><button class="btn small" data-close>Fechar</button></div>
+      <div class="settings-grid">
+        <label>Sensibilidade do mouse <output id="o-sens"></output>
+          <input type="range" id="s-sens" min="0.2" max="10" step="0.05"></label>
+        <label>Sensibilidade com mira (zoom) <output id="o-zsens"></output>
+          <input type="range" id="s-zsens" min="0.2" max="2" step="0.05"></label>
+        <label>Campo de visão (vertical) <output id="o-fov"></output>
+          <input type="range" id="s-fov" min="60" max="100" step="1"></label>
+        <label>Volume <output id="o-vol"></output>
+          <input type="range" id="s-vol" min="0" max="1" step="0.01"></label>
+        <label>Qualidade gráfica
+          <select id="s-quality"><option value="low">Baixa (mais FPS)</option><option value="medium">Média</option><option value="high">Alta</option></select></label>
+        <label>Cor da mira <input type="color" id="s-chcolor"></label>
+        <label>Tamanho da mira <output id="o-chsize"></output>
+          <input type="range" id="s-chsize" min="2" max="16" step="1"></label>
+        <label>Espaço da mira <output id="o-chgap"></output>
+          <input type="range" id="s-chgap" min="0" max="12" step="1"></label>
+        <label class="check"><input type="checkbox" id="s-chdot"> Ponto no centro da mira</label>
+        <label class="check"><input type="checkbox" id="s-raw"> Entrada bruta do mouse (sem aceleração)</label>
+        <label class="check"><input type="checkbox" id="s-invert"> Inverter eixo Y</label>
+        <label class="check"><input type="checkbox" id="s-fps"> Mostrar FPS e ping</label>
+      </div>
+      <p class="muted small-text">A qualidade gráfica é aplicada ao entrar na próxima sala.</p>
+    </div>
+  </div>
+
+  <div id="modal-help" class="modal" hidden>
+    <div class="panel modal-panel">
+      <div class="panel-head"><h2>Controles</h2><button class="btn small" data-close>Fechar</button></div>
+      <div class="help-grid">
+        <div><kbd>W A S D</kbd> mover</div>
+        <div><kbd>Espaço</kbd> pular</div>
+        <div><kbd>C</kbd> / <kbd>Ctrl</kbd> agachar</div>
+        <div><kbd>Shift</kbd> andar em silêncio</div>
+        <div><kbd>Botão esq.</kbd> atirar</div>
+        <div><kbd>Botão dir.</kbd> mira / golpe forte / arremesso curto</div>
+        <div><kbd>R</kbd> recarregar</div>
+        <div><kbd>1</kbd> primária · <kbd>2</kbd> pistola · <kbd>3</kbd> faca</div>
+        <div><kbd>4</kbd> granadas · <kbd>5</kbd> bomba</div>
+        <div><kbd>Q</kbd> última arma · <kbd>Roda</kbd> trocar arma</div>
+        <div><kbd>B</kbd> menu de compra</div>
+        <div><kbd>E</kbd> desarmar bomba / pegar arma</div>
+        <div><kbd>G</kbd> largar arma</div>
+        <div><kbd>Tab</kbd> placar</div>
+        <div><kbd>Y</kbd> / <kbd>Enter</kbd> chat</div>
+        <div><kbd>Esc</kbd> menu</div>
+      </div>
+      <h3>Como funciona</h3>
+      <ul class="rules">
+        <li>Primeiro a vencer <b>8 rodadas</b>. Troca de lado depois da 7ª.</li>
+        <li><b>Atacantes</b> plantam a bomba no ponto <b>A</b> ou <b>B</b> (arma 5, segure o botão esquerdo). <b>Defensores</b> desarmam com <kbd>E</kbd> (kit deixa 2× mais rápido).</li>
+        <li>Compre no seu spawn no início da rodada. Vencer, perder e abater dão dinheiro.</li>
+        <li>Atirar correndo ou pulando é impreciso: pare ou agache para acertar. Segure o <i>spray</i> puxando o mouse para baixo.</li>
+        <li>Passos fazem barulho — use <kbd>Shift</kbd> para andar em silêncio.</li>
+        <li>Chat: digite <code>/reiniciar</code> para reiniciar a partida.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div id="fatal" hidden><div class="panel"><h2>Ops!</h2><p id="fatal-msg"></p><button class="btn primary" onclick="location.href=location.pathname">Voltar ao início</button></div></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

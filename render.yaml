@@ -1,0 +1,11 @@
+# Blueprint do Render (opcional — também dá para criar o Web Service manualmente, veja o README).
+services:
+  - type: web
+    name: duelo-tatico
+    runtime: node
+    plan: free
+    region: virginia   # região mais próxima do Brasil disponível no Render (não muda depois de criado)
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true

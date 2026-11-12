@@ -1,0 +1,94 @@
+# Duelo Tático — FPS 1v1 no navegador
+
+FPS tático no estilo clássico para jogar **1 contra 1** com os amigos direto no navegador:
+rodadas, economia, menu de compra, bomba (plantar/desarmar), granadas, recuo/spray e passos com som 3D.
+Mapa original **Vila Ocre** com dois pontos de bomba (A e B), meio com pátio, "long" e túneis.
+
+- Servidor Node.js autoritativo (dano, dinheiro, rodadas e bomba são decididos no servidor)
+- Compensação de lag nos tiros (o servidor "volta no tempo" para o que você viu na tela)
+- Cliente em Three.js, sem nenhum arquivo de imagem/som externo (texturas e sons são gerados por código)
+- Quem entrar numa sala cheia vira espectador e assume a vaga quando alguém sair
+
+## Como jogar
+
+1. Abra o site, digite seu nome e clique em **Criar sala**.
+2. Mande o **código de 4 letras** (ou o link do botão *Copiar link* no menu Esc) para o seu amigo.
+3. O amigo abre o site, cola o código e clica em **Entrar**. A partida começa sozinha.
+
+Primeiro a vencer **8 rodadas**; os lados trocam depois da 7ª rodada.
+Enquanto espera o oponente você fica no **aquecimento** (dinheiro infinito, compra em qualquer lugar).
+
+### Controles
+
+| Tecla | Ação |
+|---|---|
+| W A S D | mover |
+| Espaço | pular |
+| C ou Ctrl | agachar |
+| Shift | andar em silêncio (sem barulho de passos) |
+| Botão esquerdo | atirar / plantar (segurar) / lançar granada |
+| Botão direito | mira (snipers) / facada forte / granada curta |
+| R | recarregar |
+| 1 / 2 / 3 / 4 / 5 | primária / pistola / faca / granadas / bomba |
+| Q, roda do mouse | trocar de arma |
+| B | menu de compra (no seu spawn, início da rodada) |
+| E | desarmar bomba (segurar) / trocar por arma do chão |
+| G | largar arma |
+| Tab | placar |
+| Y ou Enter | chat (`/reiniciar` reinicia a partida) |
+| Esc | menu |
+
+Dicas: atirar correndo ou pulando é bem impreciso — pare ou agache. No spray, puxe o mouse para baixo.
+O botão **Tela cheia** no menu Esc também trava o teclado no Chrome/Edge, evitando fechar a aba com Ctrl+W
+(fora da tela cheia o navegador pede confirmação antes de sair).
+
+## Publicar no Render (gratuito)
+
+O Render lê direto deste repositório do GitHub e republica sozinho a cada `git push`.
+
+**Opção A — Web Service manual (mais simples)**
+1. Em <https://dashboard.render.com> clique em **New → Web Service** e conecte este repositório.
+2. Preencha:
+   - **Language/Runtime:** Node
+   - **Region:** *Virginia (US East)* — a mais próxima do Brasil (menor ping)
+   - **Build Command:** `npm install`
+   - **Start Command:** `npm start`
+   - **Instance Type:** Free
+   - (opcional) **Health Check Path:** `/healthz`
+3. Clique em **Deploy**. O jogo fica em `https://<nome-do-serviço>.onrender.com`.
+
+**Opção B — Blueprint:** **New → Blueprint**, escolha este repositório; o arquivo `render.yaml` já tem tudo configurado.
+
+Observações do plano gratuito:
+- O serviço "dorme" depois de ~15 min sem acesso; o primeiro acesso depois disso demora ~1 minuto para acordar.
+  Durante a partida o próprio jogo mantém o servidor acordado.
+- As salas ficam na memória do servidor: um novo deploy/reinício encerra as partidas em andamento.
+
+## Rodar no seu PC
+
+Precisa do [Node.js](https://nodejs.org) 18 ou mais novo.
+
+```bash
+npm install
+npm start
+```
+
+Abra <http://localhost:3000>. Para jogar com alguém na mesma rede, use `http://<IP-do-seu-PC>:3000`.
+
+## Personalizar
+
+| O quê | Onde |
+|---|---|
+| Tempo de rodada, rodadas para vencer, tempo da bomba, dinheiro inicial | `shared/constants.js` (`RULES`, `ECON`) |
+| Armas: dano, preço, cadência, recuo, precisão | `shared/weapons.js` |
+| Mapa (grade de caracteres, legenda no topo do arquivo) | `shared/map.js` |
+| Movimento: velocidade, pulo, gravidade | `shared/physics.js` (`P`) |
+
+## Estrutura
+
+```
+server/index.js    servidor HTTP (arquivos estáticos + API de salas) e WebSocket
+server/room.js     lógica da sala: rodadas, economia, tiros com compensação de lag, bomba, granadas
+shared/            código usado pelo servidor e pelo navegador (mapa, armas, física, regras)
+public/            cliente: lobby (main.js), jogo (game.js), HUD, áudio, efeitos, modelos, texturas
+```
