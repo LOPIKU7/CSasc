@@ -2,6 +2,7 @@
 import { Net } from './net.js';
 import { AudioEngine } from './audio.js';
 import { loadSettings, saveSettings } from './settings.js';
+import { checkWebGL } from './gpu.js';
 
 const $ = (id) => document.getElementById(id);
 const settings = loadSettings();
@@ -13,15 +14,6 @@ let busy = false;
 // começa a baixar o jogo (three.js etc.) enquanto o lobby está aberto
 const gameModule = import('./game.js');
 gameModule.catch(() => {});
-
-function hasWebGL() {
-  try {
-    const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') || c.getContext('webgl'));
-  } catch {
-    return false;
-  }
-}
 
 function fatal(msg) {
   $('fatal-msg').textContent = msg;
@@ -64,12 +56,18 @@ function setButtons(enabled) {
 
 async function start(mode, code) {
   if (busy) return;
-  if (!hasWebGL()) { showError('Seu navegador não suporta WebGL (necessário para o jogo).'); return; }
   busy = true;
   setButtons(false);
   showError('Conectando...');
   audio.init();
   audio.resume();
+  const problem = await checkWebGL();
+  if (problem) {
+    busy = false;
+    setButtons(true);
+    showError(problem);
+    return;
+  }
   settings.name = nameIn.value.trim().slice(0, 16);
   saveSettings(settings);
   const net = new Net();
@@ -137,7 +135,7 @@ function renderRooms(list) {
   if (!list.length) {
     const d = document.createElement('div');
     d.className = 'room-empty';
-    d.textContent = 'Nenhuma sala aberta. Crie uma e chame seu amigo!';
+    d.textContent = 'Nenhuma sala aberta. Crie uma e chame a galera!';
     box.appendChild(d);
     return;
   }
@@ -150,13 +148,12 @@ function renderRooms(list) {
     code.textContent = r.code;
     const who = document.createElement('span');
     who.className = 'who';
-    who.textContent = r.players.length ? r.players.join(' vs ') : '(vazia)';
+    who.textContent = r.players.length ? r.players.join(', ') : 'escolhendo time...';
+    who.title = who.textContent;
     const st = document.createElement('span');
     st.className = 'state';
-    const full = r.players.length >= 2;
-    st.textContent = full
-      ? `${PHASE_TXT[r.phase] || ''} ${r.score.atk}×${r.score.def}${r.spectators ? ` · ${r.spectators} assistindo` : ''} · assistir`
-      : 'Aguardando oponente · entrar';
+    const live = r.phase !== 'warmup' && r.phase !== 'countdown';
+    st.textContent = `TR ${r.teams.atk} × ${r.teams.def} CT · ${live ? `${r.score.atk}–${r.score.def}` : PHASE_TXT[r.phase] || ''} · ${r.full ? 'assistir' : 'entrar'}`;
     b.append(code, who, st);
     b.addEventListener('click', () => start('join', r.code));
     box.appendChild(b);

@@ -867,8 +867,11 @@ export function buildNadeModel(type) {
 export function buildItemModel(wid) {
   const g = new THREE.Group();
   const gun = buildGun(wid);
-  gun.rotation.z = Math.PI / 2;
-  gun.scale.setScalar(1.15);
+  if (wid === 'bomb') gun.scale.setScalar(1.6);
+  else {
+    gun.rotation.z = Math.PI / 2;
+    gun.scale.setScalar(1.15);
+  }
   g.add(gun);
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return g;

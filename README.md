@@ -1,22 +1,23 @@
-# Duelo Tático — FPS 1v1 no navegador
+# Duelo Tático — FPS de até 5x5 no navegador
 
-FPS tático no estilo clássico para jogar **1 contra 1** com os amigos direto no navegador:
+FPS tático no estilo clássico para jogar com os amigos direto no navegador, de **1x1 até 5x5**, escolhendo **TR** ou **CT**:
 rodadas, economia, menu de compra, bomba (plantar/desarmar), granadas, recuo/spray e passos com som 3D.
 Mapa original **Vila Ocre** com dois pontos de bomba (A e B), meio com pátio, "long" e túneis.
 
 - Servidor Node.js autoritativo (dano, dinheiro, rodadas e bomba são decididos no servidor)
 - Compensação de lag nos tiros (o servidor "volta no tempo" para o que você viu na tela)
 - Cliente em Three.js, sem nenhum arquivo de imagem/som externo (texturas e sons são gerados por código)
-- Quem entrar numa sala cheia vira espectador e assume a vaga quando alguém sair
+- Quem chega no meio da partida entra na rodada seguinte; dá para trocar de time (M) ou só assistir (até 6 a mais)
 
 ## Como jogar
 
 1. Abra o site, digite seu nome e clique em **Criar sala**.
-2. Mande o **código de 4 letras** (ou o link do botão *Copiar link* no menu Esc) para o seu amigo.
-3. O amigo abre o site, cola o código e clica em **Entrar**. A partida começa sozinha.
+2. Mande o **código de 4 letras** (ou o link do botão *Copiar link* no menu Esc) para os seus amigos.
+3. Eles abrem o site, colam o código e clicam em **Entrar**.
+4. Cada um escolhe **TR** (planta a bomba) ou **CT** (defende). Com gente nos dois times, a partida começa em 12 segundos.
 
 Primeiro a vencer **8 rodadas**; os lados trocam depois da 7ª rodada.
-Enquanto espera o oponente você fica no **aquecimento** (dinheiro infinito, compra em qualquer lugar).
+Enquanto não tem ninguém no outro time você fica no **aquecimento** (dinheiro infinito, compra em qualquer lugar).
 
 ### Controles
 
@@ -33,7 +34,8 @@ Enquanto espera o oponente você fica no **aquecimento** (dinheiro infinito, com
 | Q, roda do mouse | trocar de arma |
 | B | menu de compra (no seu spawn, início da rodada) |
 | E | desarmar bomba (segurar) / trocar por arma do chão |
-| G | largar arma |
+| G | largar arma ou bomba |
+| M | trocar de time |
 | Tab | placar |
 | Y ou Enter | chat (`/reiniciar` reinicia a partida) |
 | Esc | menu |
@@ -81,6 +83,7 @@ Abra <http://localhost:3000>. Para jogar com alguém na mesma rede, use `http://
 |---|---|
 | Tempo de rodada, rodadas para vencer, tempo da bomba, dinheiro inicial | `shared/constants.js` (`RULES`, `ECON`) |
 | Armas: dano, preço, cadência, recuo, precisão | `shared/weapons.js` |
+| Jogadores por time (precisa de um `SPAWNS` para cada um em `shared/map.js`) | `shared/constants.js` (`MAX_PER_TEAM`) |
 | Mapa (grade de caracteres, legenda no topo do arquivo) | `shared/map.js` |
 | Movimento: velocidade, pulo, gravidade | `shared/physics.js` (`P`) |
 
@@ -88,7 +91,7 @@ Abra <http://localhost:3000>. Para jogar com alguém na mesma rede, use `http://
 
 ```
 server/index.js    servidor HTTP (arquivos estáticos + API de salas) e WebSocket
-server/room.js     lógica da sala: rodadas, economia, tiros com compensação de lag, bomba, granadas
+server/room.js     lógica da sala: times, rodadas, economia, tiros com compensação de lag, bomba, granadas
 shared/            código usado pelo servidor e pelo navegador (mapa, armas, física, regras)
 public/            cliente: lobby (main.js), jogo (game.js), HUD, áudio, efeitos, modelos, texturas
 ```

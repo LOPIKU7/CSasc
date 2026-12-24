@@ -8,6 +8,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Room } from './room.js';
+import { MAX_ACTIVE_PLAYERS } from '../shared/constants.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -110,7 +111,8 @@ function createRoom() {
 function findQuickRoom() {
   let best = null;
   for (const r of rooms.values()) {
-    if (r.players().length === 1 && (!best || r.createdAt > best.createdAt)) best = r;
+    // a mais cheia que ainda tenha vaga
+    if (r.players().length < MAX_ACTIVE_PLAYERS && r.clients.size > 0 && (!best || r.players().length > best.players().length)) best = r;
   }
   return best;
 }
@@ -137,7 +139,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (urlPath === '/api/rooms') {
-    const list = [...rooms.values()].map((r) => r.summary()).sort((a, b) => a.players.length - b.players.length);
+    const list = [...rooms.values()].map((r) => r.summary()).sort((a, b) => (a.full - b.full) || (b.players.length - a.players.length));
     const body = JSON.stringify(list);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(body);

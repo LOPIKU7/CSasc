@@ -73,8 +73,8 @@ export const BUY_ZONES = {
 
 // yaw 0 = olhando para -Z (norte); PI = olhando para +Z (sul)
 export const SPAWNS = {
-  atk: [{ x: 33, z: 66, yaw: 0 }, { x: 39, z: 66, yaw: 0 }],
-  def: [{ x: 33, z: 6, yaw: Math.PI }, { x: 39, z: 6, yaw: Math.PI }],
+  atk: [{ x: 36, z: 65.5, yaw: 0 }, { x: 33.5, z: 66.5, yaw: 0 }, { x: 38.5, z: 66.5, yaw: 0 }, { x: 34.5, z: 68.6, yaw: 0 }, { x: 37.5, z: 68.6, yaw: 0 }],
+  def: [{ x: 36, z: 6.5, yaw: Math.PI }, { x: 33.5, z: 5.5, yaw: Math.PI }, { x: 38.5, z: 5.5, yaw: Math.PI }, { x: 34.5, z: 3.4, yaw: Math.PI }, { x: 37.5, z: 3.4, yaw: Math.PI }],
 };
 
 // Placas de orientação (ry: rotação Y do plano; o plano olha para +Z quando ry=0)

@@ -1,6 +1,6 @@
 // Interface (DOM) sobre o canvas do jogo.
 import { WEAPONS, EQUIPMENT, BUY_MENU, itemName, itemPrice, isGun } from '/shared/weapons.js';
-import { TEAM_INFO, PHASE } from '/shared/constants.js';
+import { TEAM_INFO, PHASE, MAX_PER_TEAM } from '/shared/constants.js';
 import { GRID, CELL, SITES, BUY_ZONES, MAP_W, MAP_D } from '/shared/map.js';
 
 const $ = (id) => document.getElementById(id);
@@ -22,7 +22,7 @@ export class HUD {
       'hud', 'minimap', 'score-atk', 'score-def', 'tag-atk', 'tag-def', 'timer', 'phase-label', 'killfeed', 'netinfo',
       'crosshair', 'hitmarker', 'target-name', 'center-msg', 'hint', 'progress', 'hp-val', 'armor-val', 'armor-ico',
       'money-val', 'money-delta', 'team-badge', 'inv-slots', 'weapon-name', 'ammo-mag', 'ammo-res', 'chat', 'chat-log',
-      'chat-input', 'flash', 'smoke-overlay', 'dmg-vignette', 'dmg-dir', 'dead-overlay', 'dead-sub', 'buy-menu',
+      'chat-input', 'flash', 'smoke-overlay', 'dmg-vignette', 'dmg-dir', 'dead-overlay', 'dead-title', 'dead-sub', 'pips-atk', 'pips-def', 'mates', 'team-menu', 'team-room', 'team-error', 'buy-menu',
       'buy-grid', 'buy-money', 'buy-close', 'scoreboard', 'sb-body', 'sb-room', 'sb-specs', 'pause', 'pause-title',
       'pause-room', 'share-link',
     ]) this.e[id] = $(id);
@@ -39,6 +39,7 @@ export class HUD {
     this.lastMoney = null;
     this.buyCat = -1;
     this.onBuy = null;
+    this.mateTags = [];
     this.buildBuyMenu();
   }
 
@@ -124,11 +125,53 @@ export class HUD {
     this.setClass(this.e.timer, 'bomb', !!bomb);
   }
 
-  setScore(score, myTeam) {
+  // alive: { atk: [true, false...], def: [...] }
+  setScore(score, myTeam, alive) {
     this.setText('satk', this.e['score-atk'], String(score.atk));
     this.setText('sdef', this.e['score-def'], String(score.def));
-    this.setText('tatk', this.e['tag-atk'], myTeam === 'atk' ? 'VOCÊ' : 'ATQ');
-    this.setText('tdef', this.e['tag-def'], myTeam === 'def' ? 'VOCÊ' : 'DEF');
+    for (const t of ['atk', 'def']) {
+      this.setClass(this.e['tag-' + t], 'mine', myTeam === t);
+      const key = alive[t].join();
+      if (this.cache['pips' + t] === key) continue;
+      this.cache['pips' + t] = key;
+      const box = this.e['pips-' + t];
+      box.textContent = '';
+      for (const on of alive[t]) {
+        const i = document.createElement('i');
+        if (!on) i.className = 'out';
+        box.appendChild(i);
+      }
+    }
+  }
+
+  // ---------- times ----------
+
+  // Nome em cima dos aliados: [{ x, y, name, team, far }] em pixels
+  setMates(list) {
+    while (this.mateTags.length < list.length) {
+      const el = document.createElement('div');
+      this.e.mates.appendChild(el);
+      this.mateTags.push({ el, text: '', team: '' });
+    }
+    this.mateTags.forEach((tag, i) => {
+      const m = list[i];
+      tag.el.hidden = !m;
+      if (!m) return;
+      if (tag.text !== m.name) { tag.text = m.name; tag.el.textContent = m.name; }
+      if (tag.team !== m.team) { tag.team = m.team; tag.el.className = m.team; }
+      tag.el.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px) translate(-50%, -100%)`;
+      tag.el.style.opacity = m.alpha.toFixed(2);
+    });
+  }
+
+  updateTeamMenu(players, myId, myTeam) {
+    for (const card of this.e['team-menu'].querySelectorAll('.team-card')) {
+      const t = card.dataset.team, list = players.filter((p) => p.team === t && p.role === 'player');
+      card.querySelector('.count').textContent = `${list.length} de ${MAX_PER_TEAM}`;
+      card.querySelector('.names').textContent = list.map((p) => (p.id === myId ? `${p.name} (você)` : p.name)).join('\n');
+      card.classList.toggle('mine', t === myTeam);
+      card.disabled = list.length >= MAX_PER_TEAM && t !== myTeam;
+    }
   }
 
   setNetInfo(text) {
@@ -253,9 +296,12 @@ export class HUD {
     if (this.cache.smoke !== v) { this.cache.smoke = v; this.e['smoke-overlay'].style.opacity = v.toFixed(3); }
   }
 
-  setDead(show, sub) {
+  setDead(show, sub, title = 'Você morreu') {
     this.setClass(this.e['dead-overlay'], 'show', show);
-    if (show) this.setText('deadsub', this.e['dead-sub'], sub || '');
+    if (show) {
+      this.setText('deadsub', this.e['dead-sub'], sub || '');
+      this.setText('deadtitle', this.e['dead-title'], title);
+    }
   }
 
   // ---------- menu de compra ----------
@@ -290,7 +336,7 @@ export class HUD {
         } else if (id === 'kit') {
           const st = document.createElement('span');
           st.className = 'stats';
-          st.textContent = 'Só defensores · desarme em 5s';
+          st.textContent = 'Só CT · desarme em 5s';
           nm.appendChild(st);
         }
         const kk = document.createElement('span');
@@ -339,10 +385,20 @@ export class HUD {
   scoreboard(players, myId, code, specs) {
     const body = this.e['sb-body'];
     body.textContent = '';
+    let group = null;
     for (const p of players) {
+      if (p.team !== group && TEAM_INFO[p.team]) {
+        group = p.team;
+        const head = document.createElement('tr'), td = document.createElement('td');
+        head.className = 'team ' + group;
+        td.colSpan = 5;
+        td.textContent = `${TEAM_INFO[group].name} · ${players.filter((x) => x.team === group).length} de ${MAX_PER_TEAM}`;
+        head.appendChild(td);
+        body.appendChild(head);
+      }
       const tr = document.createElement('tr');
       if (p.id === myId) tr.className = 'me';
-      const cells = [p.name, TEAM_INFO[p.team] ? TEAM_INFO[p.team].name : '-', p.kills, p.deaths, p.ping != null ? p.ping : '-'];
+      const cells = [p.name, TEAM_INFO[p.team] ? TEAM_INFO[p.team].short : '-', p.kills, p.deaths, p.ping != null ? p.ping : '-'];
       cells.forEach((c, i) => {
         const td = document.createElement('td');
         td.textContent = String(c);
@@ -363,7 +419,7 @@ export class HUD {
     const px = 5;
     c.width = GRID[0].length * px;
     c.height = GRID.length * px;
-    const x = c.getContext('2d');
+    const x = c.getContext('2d', { willReadFrequently: true });
     const colors = {
       '#': '#26221d', ' ': '#26221d', '.': '#8b7b62', d: '#6f6555', w: '#4a4239', h: '#76705f',
       c: '#5e4a33', C: '#4e3c28', x: '#3f3020', 1: '#968a74', 2: '#a19580', 3: '#ab9f8a', 4: '#b5a993',
@@ -392,7 +448,7 @@ export class HUD {
   }
 
   // me: {x,z,yaw,team}; enemies: [{x,z,team}]; bomb: {x,z}|null
-  drawMinimap(me, enemies, bomb, blink) {
+  drawMinimap(me, enemies, bomb, blink, dropped = null) {
     const ctx = this.mm;
     const W = this.e.minimap.width, H = this.e.minimap.height;
     ctx.clearRect(0, 0, W, H);
@@ -404,7 +460,12 @@ export class HUD {
       ctx.fillStyle = '#ff3b2f';
       ctx.beginPath(); ctx.arc(bomb.x * sx, bomb.z * sz, 4, 0, Math.PI * 2); ctx.fill();
     }
+    if (dropped) {
+      ctx.fillStyle = '#ffd34d'; ctx.strokeStyle = '#000';
+      ctx.fillRect(dropped.x * sx - 3.5, dropped.z * sz - 3.5, 7, 7); ctx.strokeRect(dropped.x * sx - 3.5, dropped.z * sz - 3.5, 7, 7);
+    }
     for (const e of enemies) {
+      if (e.bomb) { ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(e.x * sx, e.z * sz, 6, 0, Math.PI * 2); ctx.fill(); }
       ctx.fillStyle = e.team === 'def' ? '#4a90f0' : '#ef8f3c';
       ctx.strokeStyle = '#000';
       ctx.beginPath(); ctx.arc(e.x * sx, e.z * sz, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();

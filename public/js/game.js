@@ -17,6 +17,7 @@ import {
   boltTime,
 } from './models.js';
 import { ScopeView } from './scope.js';
+import { GPU_OFF } from './gpu.js';
 import { Effects } from './effects.js';
 
 const STEP = 1 / 120;
@@ -96,7 +97,6 @@ export class Game {
     this.lastSend = 0;
     this.snaps = [];
     this.interpDelay = INTERP_DELAY_MS;
-    this.lags = [];
     this.wantDelay = INTERP_DELAY_MS;
     this.zoomVis = 1;
     this.chGap = 0;
@@ -115,6 +115,7 @@ export class Game {
     this.buyOpen = false;
     this.chatOpen = false;
     this.sbOpen = false;
+    this.teamOpen = false;
     this.specTarget = 0;
     this.specFree = false;
     this.free = { x: 36, y: 14, z: 70, yaw: 0, pitch: -0.45 };
@@ -168,19 +169,38 @@ export class Game {
     this.hud.setTeam(this.team, this.role === 'spec');
     this.hud.e['pause-room'].textContent = `Sala ${this.code}`;
     this.hud.e['share-link'].value = `${location.origin}/?sala=${this.code}`;
-    this.showPause(true, true);
-    if (this.role === 'spec') this.hud.center('Você está assistindo', 'A sala está cheia. Você entra quando abrir uma vaga.', 5000);
-    else if (this.phase === PHASE.WARMUP) this.hud.center('Aquecimento', `Aguardando oponente — código da sala: ${this.code}`, 6000);
+    this.openTeam();
 
     this.beforeUnload = (e) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', this.beforeUnload);
     this.keepAlive = setInterval(() => { fetch('/healthz', { cache: 'no-store' }).catch(() => {}); }, 240000);
 
+    this.watchGpu();
     this.warmup();
     this.lastFrame = 0;
     this.frame = this.frame.bind(this);
     this.raf = requestAnimationFrame(this.frame);
     window.__game = this;
+  }
+
+  // Se o vídeo do navegador cair no meio da partida, espera voltar em vez de deixar a tela preta
+  watchGpu() {
+    const note = document.getElementById('gpu-lost');
+    let timer = null;
+    this.canvas.addEventListener('webglcontextlost', () => {
+      if (this.disposed) return;
+      note.hidden = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => { note.hidden = true; this.fatal(GPU_OFF); }, 8000);
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      clearTimeout(timer);
+      // texturas e modelos o three.js reenvia; o reflexo do céu foi gerado na placa e precisa ser refeito
+      const env = makeEnvironment(this.renderer);
+      this.scene.environment = env;
+      this.vm.scene.environment = env;
+      note.hidden = true;
+    });
   }
 
   // Sobe modelos e shaders para a placa de vídeo antes de começar, para não engasgar
@@ -220,6 +240,7 @@ export class Game {
   bindUI() {
     const $ = (id) => document.getElementById(id);
     this.uiHandlers = [];
+    this.hud.e['team-menu'].querySelectorAll('[data-team]').forEach((b) => b.addEventListener('click', () => this.chooseTeam(b.dataset.team)));
     const on = (el, ev, fn) => { el.addEventListener(ev, fn); this.uiHandlers.push([el, ev, fn]); };
     on($('btn-resume'), 'click', () => { this.audio.init(); this.audio.resume(); this.input.lock(); });
     on($('btn-fullscreen'), 'click', () => {
@@ -227,6 +248,7 @@ export class Game {
       const p = el.requestFullscreen ? el.requestFullscreen() : null;
       if (p && p.then) p.then(() => { if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {}); }).catch(() => {});
     });
+    on($('btn-team'), 'click', () => this.openTeam());
     on($('btn-settings2'), 'click', () => this.ui.openSettings());
     on($('btn-help2'), 'click', () => this.ui.openHelp());
     on($('btn-leave'), 'click', () => this.leave());
@@ -261,6 +283,11 @@ export class Game {
       this.hud.e.scoreboard.hidden = false;
       return true;
     }
+    if (this.teamOpen) {
+      if ((code === 'KeyM' || code === 'Escape') && this.chosen) { this.closeTeam(); if (code === 'KeyM') this.input.lock(); return true; }
+      return false;
+    }
+    if (code === 'KeyM' && !this.buyOpen && !this.chatOpen) { this.openTeam(); return true; }
     if (this.buyOpen) {
       if (code === 'KeyB' || code === 'Escape') { this.closeBuy(code === 'KeyB'); return true; }
       const m = /^Digit(\d)$/.exec(code);
@@ -290,7 +317,65 @@ export class Game {
     }
   }
 
+  // ---------- escolha de time ----------
+
+  openTeam() {
+    this.teamOpen = true;
+    this.showPause(false);
+    this.hud.e['team-room'].textContent = `Sala ${this.code} — chame a galera com esse código`;
+    this.hud.e['team-error'].textContent = '';
+    this.refreshTeams();
+    this.hud.e['team-menu'].classList.add('show');
+    this.input.unlock();
+  }
+
+  closeTeam() {
+    this.teamOpen = false;
+    this.hud.e['team-menu'].classList.remove('show');
+    if (!this.input.locked) this.showPause(true); // some sozinho quando o mouse prender
+  }
+
+  chooseTeam(team) {
+    this.chosen = true;
+    this.net.send({ t: 'team', team });
+    this.audio.init();
+    this.audio.resume();
+    this.closeTeam();
+    this.input.lock();
+  }
+
+  refreshTeams() {
+    if (this.teamOpen) this.hud.updateTeamMenu([...this.players.values()], this.myId, this.team);
+  }
+
+  onTeam(m) {
+    const changed = this.role !== m.role || this.team !== m.team;
+    this.role = m.role;
+    this.team = m.team;
+    const me = this.players.get(this.myId);
+    if (me) { me.role = m.role; me.team = m.team; }
+    this.hud.setTeam(m.team, m.role === 'spec');
+    if (m.team) this.vm.setTeam(m.team);
+    this.refreshTeams();
+    if (!changed) return;
+    // sai do mapa até o servidor mandar nascer
+    if (this.alive && this.ws.planting) this.cancelPlant();
+    this.alive = false;
+    if (me) me.alive = false;
+    this.vm.visible = false;
+    this.ws = this.freshWeaponState();
+    this.closeBuy(false);
+    this.killerId = 0;
+    this.deathAt = -1e9;
+    this.deathEye.copy(this.camera.position);
+    this.specTarget = 0;
+    this.specFree = false;
+    this.hud.setDead(!!m.wait, 'Você entra na próxima rodada', m.team ? `Time ${TEAM_INFO[m.team].short}` : '');
+    if (m.role === 'player' && this.phase === PHASE.WARMUP) this.hud.center('Aquecimento', `Esperando alguém no outro time — sala ${this.code}`, 6000);
+  }
+
   showPause(show, first = false) {
+    if (show && this.teamOpen) return;
     const el = this.hud.e.pause;
     el.classList.toggle('show', show);
     this.hud.e['pause-title'].textContent = first ? 'Clique para jogar' : 'Pausado';
@@ -373,10 +458,13 @@ export class Game {
     const specs = [];
     for (const p of this.players.values()) {
       if (p.role === 'spec') { specs.push(p.name); continue; }
+      if (!p.team) continue;
       const r = this.remote.get(p.id);
       list.push({ ...p, alive: p.id === this.myId ? this.alive : r ? r.alive : p.alive });
     }
-    list.sort((a, b) => b.kills - a.kills);
+    // meu time primeiro, depois por abates
+    const first = this.team || 'atk';
+    list.sort((a, b) => (a.team !== b.team ? (a.team === first ? -1 : 1) : b.kills - a.kills || a.deaths - b.deaths));
     this.hud.scoreboard(list, this.myId, this.code, specs);
   }
 
@@ -466,21 +554,24 @@ export class Game {
         break;
       case 'join':
         this.players.set(m.p.id, { ...m.p });
+        this.refreshTeams();
         break;
       case 'leave': {
         this.players.delete(m.id);
         if (this.poses) this.poses.delete(m.id);
         const r = this.remote.get(m.id);
-        if (r) { this.scene.remove(r.model.root); this.remote.delete(m.id); }
+        if (r) { this.scene.remove(r.model.root); this.modelPool.push(r.model); this.remote.delete(m.id); }
+        this.refreshTeams();
         break;
       }
-      case 'promoted':
-        this.role = 'player';
-        this.team = m.team;
-        { const me = this.players.get(this.myId); if (me) { me.role = 'player'; me.team = m.team; } }
-        this.vm.setTeam(m.team);
-        this.hud.setTeam(m.team, false);
-        this.hud.center('Sua vez!', 'Você entrou na partida.', 3000);
+      case 'team': this.onTeam(m); break;
+      case 'teamFail':
+        this.chosen = !!this.team;
+        this.openTeam();
+        this.hud.e['team-error'].textContent = m.msg;
+        break;
+      case 'bombDrop':
+        this.flashHint('A bomba caiu! Veja o quadrado amarelo no mapa.');
         break;
       case 'board':
         for (const [id, k, d, ping] of m.p) {
@@ -531,6 +622,7 @@ export class Game {
       const r = this.remote.get(id);
       if (r && r.model.team !== team) r.model.setTeam(team);
     }
+    this.refreshTeams();
     if (m.phase === PHASE.FREEZE && prev !== PHASE.FREEZE) {
       const goal = this.role === 'spec' ? '' : this.team === 'atk' ? 'Plante a bomba no ponto A ou B' : 'Defenda os pontos A e B';
       this.hud.center(`Rodada ${m.round}`, goal + (this.role === 'spec' ? '' : ' · B para comprar'), 3500);
@@ -538,21 +630,20 @@ export class Game {
     } else if (m.phase === PHASE.LIVE && prev === PHASE.FREEZE) {
       this.hud.center('Valendo!', '', 1100);
     } else if (m.phase === PHASE.COUNTDOWN && prev !== PHASE.COUNTDOWN) {
-      this.hud.center('Oponente encontrado!', 'A partida começa em instantes', 3000);
+      this.hud.center('Vai começar!', 'Os dois times já têm gente', 3000);
     } else if (m.phase === PHASE.WARMUP && prev !== PHASE.WARMUP) {
-      this.hud.center('Aquecimento', `Aguardando oponente — código da sala: ${this.code}`, 5000);
+      this.hud.center('Aquecimento', `Esperando alguém no outro time — sala ${this.code}`, 5000);
     }
   }
 
   onRoundEnd(m) {
     const reasons = {
-      elim: 'Inimigo eliminado', bomb: 'A bomba explodiu', defuse: 'A bomba foi desarmada', time: 'O tempo acabou',
+      elim: 'Time inimigo eliminado', bomb: 'A bomba explodiu', defuse: 'A bomba foi desarmada', time: 'O tempo acabou',
     };
     const mine = this.role === 'player' && m.winner === this.team;
     const tname = TEAM_INFO[m.winner].name;
     if (m.matchOver) {
-      const who = (m.winners && m.winners.join(', ')) || tname;
-      this.hud.center(mine ? 'VITÓRIA!' : this.role === 'spec' ? `${who} venceu!` : 'Derrota', `Placar final ${m.score.atk} × ${m.score.def} — nova partida em instantes`, 8000, mine ? '#63d471' : '#ff6b57');
+      this.hud.center(mine ? 'VITÓRIA!' : this.role === 'spec' ? `${tname} venceram!` : 'Derrota', `Placar final ${m.score.atk} × ${m.score.def} — nova partida em instantes`, 8000, mine ? '#63d471' : '#ff6b57');
     } else {
       this.hud.center(`${tname} venceram a rodada`, reasons[m.reason] || '', 3500, TEAM_INFO[m.winner].css);
     }
@@ -593,6 +684,7 @@ export class Game {
       }
     }
     this.inv = inv;
+    if (inv.bomb && !old.bomb && this.alive) this.flashHint('Você está com a bomba (tecla 5). G larga para um aliado.');
     this.kit = m.kit;
     if (!this.alive) { this.cur = m.cur; return; }
     if (m.force) this.switchTo(m.cur, { force: true, silent: true });
@@ -1113,7 +1205,7 @@ export class Game {
     if (inp.wasPressed('Digit5')) this.switchTo('bomb');
     if (inp.wasPressed('KeyQ')) this.switchTo(this.hasSlot(this.prevSlot) ? this.prevSlot : this.bestSlot());
     if (inp.wheel) this.cycleWeapon(inp.wheel > 0 ? 1 : -1);
-    if (inp.wasPressed('KeyG') && (this.cur === 'primary' || this.cur === 'secondary')) {
+    if (inp.wasPressed('KeyG') && (this.cur === 'primary' || this.cur === 'secondary' || this.cur === 'bomb')) {
       this.net.send({ t: 'drop' });
     }
     if (inp.wasPressed('Space')) this.jumpBuf = now + 130;
@@ -1258,7 +1350,7 @@ export class Game {
     const t = e[9], last = buf[buf.length - 1];
     if (last && t <= last[9]) { buf[buf.length - 1] = e; return; }
     const lag = now + this.net.offset - t;
-    if (e[7] & PF.ALIVE) { this.lags.push(lag); if (this.lags.length > 150) this.lags.shift(); }
+    if (e[7] & PF.ALIVE) { const l = buf.lags || (buf.lags = []); l.push(lag); if (l.length > 150) l.shift(); }
     buf.push(e);
     while (buf.length > 90) buf.shift();
   }
@@ -1282,10 +1374,17 @@ export class Game {
   updateRemotes(dt, now) {
     // atraso do desenho: o bastante para 98% das amostras recentes chegarem a tempo (um pico
     // isolado não conta). Curto em rede boa, maior em rede ruim, e muda devagar.
-    if (this.lags.length > 20 && now - (this.lagAt || 0) > 250) {
+    // Com vários jogadores, quem tem a pior internet não atrasa a imagem de todo mundo.
+    if (this.poses && now - (this.lagAt || 0) > 250) {
       this.lagAt = now;
-      const sorted = [...this.lags].sort((p, q) => p - q);
-      this.wantDelay = clamp(sorted[Math.floor(sorted.length * 0.98)] + 1000 / 60 + 4, INTERP_MIN_MS, INTERP_MAX_MS);
+      const each = [];
+      for (const { lags } of this.poses.values()) {
+        if (!lags || lags.length <= 20) continue;
+        const sorted = [...lags].sort((p, q) => p - q);
+        each.push(sorted[Math.floor(sorted.length * 0.98)]);
+      }
+      each.sort((p, q) => p - q);
+      if (each.length) this.wantDelay = clamp(each[Math.ceil((each.length - 1) * 0.7)] + 1000 / 60 + 4, INTERP_MIN_MS, INTERP_MAX_MS);
     }
     this.interpDelay += clamp(this.wantDelay - this.interpDelay, -dt * 50, dt * 80);
     this.rt = this.lastFrame + this.net.offset - this.interpDelay;
@@ -1410,8 +1509,17 @@ export class Game {
     }
   }
 
+  // Quem dá para assistir: morto só vê aliado vivo (sem entregar a posição do inimigo).
+  // Sem nenhum aliado vivo, ou só assistindo, vê todo mundo.
+  watchable() {
+    const all = [...this.remote.entries()].filter(([, r]) => r.alive && r.pose);
+    if (this.role !== 'player') return all;
+    const mates = all.filter(([id]) => { const p = this.players.get(id); return p && p.team === this.team; });
+    return mates.length ? mates : all;
+  }
+
   nextSpecTarget() {
-    const alive = [...this.remote.entries()].filter(([, r]) => r.alive).map(([id]) => id);
+    const alive = this.watchable().map(([id]) => id);
     if (!alive.length) return;
     const i = alive.indexOf(this.specTarget);
     this.specTarget = alive[(i + 1) % alive.length];
@@ -1441,7 +1549,7 @@ export class Game {
     } else if (this.role === 'player') {
       const t = now - this.deathAt;
       const killer = this.remote.get(this.killerId);
-      const follow = [...this.remote.values()].find((r) => r.alive && r.pose);
+      const can = this.watchable(), follow = (can.find(([id]) => id === this.specTarget) || can[0] || [])[1];
       if (t < 2800 || !follow) {
         cam.position.set(this.deathEye.x, this.deathEye.y - 0.9 * Math.min(1, t / 500) + 0.2, this.deathEye.z);
         if (killer && killer.pose) {
@@ -1453,7 +1561,7 @@ export class Game {
           cam.rotation.set(this.pitch, this.yaw, 0);
         }
       } else {
-        this.chaseCam(this.remote.get(this.specTarget) && this.remote.get(this.specTarget).alive ? this.remote.get(this.specTarget) : follow, dt);
+        this.chaseCam(follow, dt);
       }
     } else {
       // espectador
@@ -1540,10 +1648,13 @@ export class Game {
     const ws = this.ws;
     const w = this.curWeapon();
     const sn = this.net.serverNow();
-    hud.setHP(this.role === 'player' ? this.hp : 0);
+    hud.setHP(this.role === 'player' && this.alive ? this.hp : 0);
     hud.setArmor(this.armor, this.helmet);
     hud.setMoney(this.money);
-    hud.setScore(this.score, this.role === 'player' ? this.team : null);
+    const up = { atk: [], def: [] };
+    for (const p of this.players.values()) if (up[p.team]) up[p.team].push(p.id === this.myId ? this.alive : !!p.alive);
+    for (const l of Object.values(up)) l.sort((a, b) => b - a);
+    hud.setScore(this.score, this.role === 'player' ? this.team : null, up);
     const left = this.phase === PHASE.PLANTED && this.bomb ? (this.bomb.explodeAt - sn) / 1000 : (this.phaseEnd - sn) / 1000;
     hud.setTimer(left, this.phase, this.phase === PHASE.PLANTED);
 
@@ -1584,14 +1695,29 @@ export class Game {
     const eye = [camPos.x, camPos.y, camPos.z];
     const fwd = _v1.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
     const fd = [fwd.x, fwd.y, fwd.z];
-    const enemies = [];
+    const enemies = [], tags = [];
+    const mateUp = !this.alive && this.watchable().some(([id]) => { const p = this.players.get(id); return p && p.team === this.team; });
     for (const [id, r] of this.remote) {
       if (!r.alive || !r.pose) continue;
       const info = this.players.get(id);
       const enemy = this.role !== 'player' || !info || info.team !== this.team;
       const head = [r.pose.x, r.pose.y + eyeHeight(r.pose.crouch), r.pose.z];
       const chest = [r.pose.x, r.pose.y + 1.0, r.pose.z];
-      const seen = this.role !== 'player' || !this.alive || lineClear(this.boxes, eye, head) || lineClear(this.boxes, eye, chest);
+      if (this.role === 'player' && !enemy) {
+        // aliado: sempre no mapa, com o nome em cima (mais fraco atrás de parede)
+        const bomb = !!(r.flags & PF.BOMB);
+        enemies.push({ x: r.pose.x, z: r.pose.z, team: info.team, bomb });
+        _v2.set(head[0], head[1] + 0.42, head[2]).project(this.camera);
+        if (_v2.z < 1 && Math.abs(_v2.x) < 1.1 && Math.abs(_v2.y) < 1.1) {
+          const c = this.canvas;
+          tags.push({
+            x: (_v2.x * 0.5 + 0.5) * c.clientWidth, y: (0.5 - _v2.y * 0.5) * c.clientHeight,
+            name: bomb ? `${info.name} · bomba` : info.name, team: info.team, alpha: lineClear(this.boxes, eye, head) ? 0.95 : 0.4,
+          });
+        }
+        continue;
+      }
+      const seen = this.role !== 'player' || (!this.alive && !mateUp) || lineClear(this.boxes, eye, head) || lineClear(this.boxes, eye, chest);
       if (seen && this.effects.smokeDensity(new THREE.Vector3(...head), now) < 0.6) {
         enemies.push({ x: r.pose.x, z: r.pose.z, team: info ? info.team : 'atk' });
         if (enemy && this.alive) {
@@ -1604,9 +1730,12 @@ export class Game {
       }
     }
     hud.targetName(targetName);
+    hud.setMates(tags);
     const me = this.role === 'player' && this.alive ? { x: this.body.x, z: this.body.z, yaw: this.yaw } : { x: camPos.x, z: camPos.z, yaw: this.yaw };
     const showBomb = this.bomb && !this.bomb.done && (this.team === 'atk' || this.role !== 'player' || this.phase === PHASE.PLANTED);
-    hud.drawMinimap(me, enemies, showBomb ? this.bomb : null, Math.floor(now / 400) % 2 === 0);
+    let dropped = null;
+    if (this.team === 'atk' || this.role !== 'player') for (const mesh of this.itemMeshes.values()) if (mesh.userData.wid === 'bomb') dropped = mesh.position;
+    hud.drawMinimap(me, enemies, showBomb ? this.bomb : null, Math.floor(now / 400) % 2 === 0, dropped);
 
     // progresso
     if (ws.planting) {
@@ -1634,12 +1763,12 @@ export class Game {
           const d = Math.hypot(mesh.position.x - this.body.x, mesh.position.z - this.body.z);
           if (d < 1.6) {
             const iw = WEAPONS[mesh.userData.wid];
-            if (iw && this.inv[iw.slot]) { hint = `E — trocar por ${iw.name}`; break; }
+            if (iw && isGun(iw) && this.inv[iw.slot]) { hint = `E — trocar por ${iw.name}`; break; }
           }
         }
       }
     } else if (this.role === 'spec') {
-      hint = 'Clique: próximo jogador · Botão direito: câmera livre';
+      hint = 'Clique: próximo jogador · Botão direito: câmera livre · M: escolher time';
     }
     hud.hint(hint);
 

@@ -1,7 +1,7 @@
 {
   "name": "duelo-tatico",
   "version": "1.0.0",
-  "description": "FPS tatico 1v1 no navegador: rodadas, economia, bomba. Servidor Node + WebSocket, cliente Three.js.",
+  "description": "FPS tatico de ate 5x5 no navegador: rodadas, economia, bomba. Servidor Node + WebSocket, cliente Three.js.",
   "type": "module",
   "main": "server/index.js",
   "scripts": {

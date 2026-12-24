@@ -8,11 +8,12 @@ export const INTERP_DELAY_MS = 100;    // atraso de interpolação inicial; o cl
 export const INTERP_MIN_MS = 45;
 export const INTERP_MAX_MS = 260;
 export const MAX_REWIND_MS = 420;      // compensação de lag máxima
-export const MAX_ACTIVE_PLAYERS = 2;   // 1v1
+export const MAX_PER_TEAM = 5;         // até 5x5
+export const MAX_ACTIVE_PLAYERS = MAX_PER_TEAM * 2;
 export const MAX_SPECTATORS = 6;
 
 export const PHASE = {
-  WARMUP: 'warmup',       // esperando oponente
+  WARMUP: 'warmup',       // esperando ter gente nos dois times
   COUNTDOWN: 'countdown', // partida vai começar
   FREEZE: 'freeze',       // início da rodada, congelado, pode comprar
   LIVE: 'live',
@@ -34,7 +35,7 @@ export const RULES = {
   halftimeAfter: 7,       // troca de lado após 7 rodadas
   startMoney: 800,
   maxMoney: 16000,
-  matchStartCountdown: 6,
+  matchStartCountdown: 12, // tempo para o resto da turma entrar
   gameOverDelay: 12,
   warmupRespawn: 2,
 };
@@ -53,8 +54,8 @@ export const ECON = {
 };
 
 export const TEAM_INFO = {
-  atk: { name: 'Atacantes', short: 'ATQ', css: '#ef8f3c', hex: 0xef8f3c },
-  def: { name: 'Defensores', short: 'DEF', css: '#4a90f0', hex: 0x4a90f0 },
+  atk: { name: 'Terroristas', short: 'TR', css: '#ef8f3c', hex: 0xef8f3c },
+  def: { name: 'Contraterroristas', short: 'CT', css: '#4a90f0', hex: 0x4a90f0 },
 };
 
 export const otherTeam = (t) => (t === 'atk' ? 'def' : 'atk');
@@ -68,4 +69,5 @@ export const PF = {
   DEFUSE: 16,
   SCOPED: 32,
   RELOAD: 64,
+  BOMB: 128,    // está com a bomba
 };

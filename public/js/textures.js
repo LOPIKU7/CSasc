@@ -11,6 +11,9 @@ function rng(seed) {
   };
 }
 
+// Guarda o desenho na memória comum: na da placa ele se perderia se o vídeo do navegador reiniciasse
+const KEEP = { willReadFrequently: true };
+
 function canvas(w, h = w) {
   const c = document.createElement('canvas');
   c.width = w;
@@ -119,7 +122,7 @@ function blob(x, cx, cy, rx, ry, r) {
 }
 
 function sand() {
-  const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(11);
+  const S = 512, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(11);
   x.fillStyle = '#c6a36e';
   x.fillRect(0, 0, S, S);
   blotches(x, S, S, 40, '150,115,70', 30, 110, 0.12, 0.3, r);
@@ -139,7 +142,7 @@ function sand() {
 }
 
 function sandstone() {
-  const S = 1024, c = canvas(S), x = c.getContext('2d'), r = rng(23);
+  const S = 1024, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(23);
   x.fillStyle = '#b08d5e';
   x.fillRect(0, 0, S, S);
   const rowH = 128;
@@ -163,7 +166,7 @@ function sandstone() {
 }
 
 function brick() {
-  const S = 1024, c = canvas(S), x = c.getContext('2d'), r = rng(37);
+  const S = 1024, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(37);
   x.fillStyle = '#c9b79c';
   x.fillRect(0, 0, S, S);
   const bw = 128, bh = 64;
@@ -183,7 +186,7 @@ function brick() {
 }
 
 function plaster() {
-  const S = 1024, c = canvas(S), x = c.getContext('2d'), r = rng(51);
+  const S = 1024, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(51);
   x.fillStyle = '#e6d8bd';
   x.fillRect(0, 0, S, S);
   blotches(x, S, S, 46, '196,168,128', 60, 240, 0.06, 0.18, r);
@@ -216,7 +219,7 @@ function plaster() {
 }
 
 function concrete() {
-  const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(67);
+  const S = 512, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(67);
   x.fillStyle = '#b3aa9a';
   x.fillRect(0, 0, S, S);
   blotches(x, S, S, 34, '110,100,86', 20, 110, 0.06, 0.16, r);
@@ -228,7 +231,7 @@ function concrete() {
 }
 
 function tiles() {
-  const S = 1024, c = canvas(S), x = c.getContext('2d'), r = rng(79);
+  const S = 1024, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(79);
   x.fillStyle = '#9c835d';
   x.fillRect(0, 0, S, S);
   blotches(x, S, S, 30, '120,95,62', 20, 80, 0.15, 0.3, r);
@@ -252,7 +255,7 @@ function tiles() {
 }
 
 function stone() {
-  const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(91);
+  const S = 512, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(91);
   x.fillStyle = '#8d816c';
   x.fillRect(0, 0, S, S);
   for (let row = 0; row < 4; row++) {
@@ -264,7 +267,7 @@ function stone() {
 }
 
 function planks() {
-  const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(103), n = 4;
+  const S = 512, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(103), n = 4;
   x.fillStyle = '#4f3218';
   x.fillRect(0, 0, S, S);
   for (let i = 0; i < n; i++) {
@@ -297,7 +300,7 @@ function planks() {
 }
 
 function burlap() {
-  const S = 256, c = canvas(S), x = c.getContext('2d'), r = rng(131);
+  const S = 256, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(131);
   x.fillStyle = '#c9b48a';
   x.fillRect(0, 0, S, S);
   blotches(x, S, S, 18, '140,115,74', 20, 70, 0.08, 0.2, r);
@@ -311,7 +314,7 @@ function burlap() {
 }
 
 function clay() {
-  const S = 256, c = canvas(S), x = c.getContext('2d'), r = rng(149);
+  const S = 256, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(149);
   x.fillStyle = '#d2805a';
   x.fillRect(0, 0, S, S);
   blotches(x, S, S, 26, '120,60,38', 16, 70, 0.08, 0.22, r);
@@ -322,7 +325,7 @@ function clay() {
 }
 
 function stripes() {
-  const S = 256, c = canvas(S), x = c.getContext('2d'), r = rng(157);
+  const S = 256, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(157);
   for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#f3e7cf' : '#c8553d'; x.fillRect(i * 32, 0, 32, S); }
   blotches(x, S, S, 14, '120,90,60', 20, 80, 0.05, 0.12, r);
   grain(x, S, S, 12, r);
@@ -331,7 +334,7 @@ function stripes() {
 
 // folha de palmeira (recorte por transparência)
 export function frondCanvas() {
-  const W = 512, H = 192, c = canvas(W, H), x = c.getContext('2d'), r = rng(163);
+  const W = 512, H = 192, c = canvas(W, H), x = c.getContext('2d', KEEP), r = rng(163);
   x.lineCap = 'round';
   for (let i = 0; i < 92; i++) {
     const t = i / 92, px = 10 + t * 480, L = 88 * Math.sin(Math.PI * Math.min(1, 0.22 + t * 0.8)) + 8;
@@ -350,7 +353,7 @@ export function frondCanvas() {
 // ---------- sprites / decais ----------
 
 export function bulletHoleCanvas() {
-  const S = 64, c = canvas(S), x = c.getContext('2d');
+  const S = 64, c = canvas(S), x = c.getContext('2d', KEEP);
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 30);
   g.addColorStop(0, 'rgba(10,8,6,1)');
   g.addColorStop(0.18, 'rgba(15,12,10,0.95)');
@@ -367,7 +370,7 @@ export function bulletHoleCanvas() {
 }
 
 export function softCanvas(inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,255,0.5)') {
-  const S = 64, c = canvas(S), x = c.getContext('2d');
+  const S = 64, c = canvas(S), x = c.getContext('2d', KEEP);
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
   g.addColorStop(0, inner);
   g.addColorStop(0.4, mid);
@@ -378,7 +381,7 @@ export function softCanvas(inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,25
 }
 
 export function smokeCanvas() {
-  const S = 128, c = canvas(S), x = c.getContext('2d'), r = rng(7);
+  const S = 128, c = canvas(S), x = c.getContext('2d', KEEP), r = rng(7);
   for (let i = 0; i < 22; i++) {
     const px = 30 + r() * 68, py = 30 + r() * 68, rad = 18 + r() * 30;
     const g = x.createRadialGradient(px, py, 0, px, py, rad);
@@ -401,7 +404,7 @@ export function smokeCanvas() {
 }
 
 export function flashCanvas() {
-  const S = 128, c = canvas(S), x = c.getContext('2d');
+  const S = 128, c = canvas(S), x = c.getContext('2d', KEEP);
   x.translate(64, 64);
   for (let i = 0; i < 9; i++) {
     x.rotate((Math.PI * 2) / 9 + Math.random() * 0.2);
@@ -420,7 +423,7 @@ export function flashCanvas() {
 }
 
 export function letterCanvas(letter) {
-  const S = 512, c = canvas(S), x = c.getContext('2d');
+  const S = 512, c = canvas(S), x = c.getContext('2d', KEEP);
   x.clearRect(0, 0, S, S);
   x.strokeStyle = 'rgba(190,40,30,0.75)';
   x.lineWidth = 26;
@@ -444,7 +447,7 @@ export function letterCanvas(letter) {
 }
 
 export function signCanvas(text) {
-  const W = 512, H = 160, c = canvas(W, H), x = c.getContext('2d');
+  const W = 512, H = 160, c = canvas(W, H), x = c.getContext('2d', KEEP);
   x.fillStyle = '#1d2b25';
   x.fillRect(0, 0, W, H);
   x.strokeStyle = '#e8e0cf';

@@ -1,8 +1,8 @@
-// Lógica de uma sala 1v1 (servidor autoritativo para dano, economia, rodadas e bomba).
+// Lógica de uma sala de até 5x5 (servidor autoritativo para dano, economia, rodadas e bomba).
 
 import {
-  PHASE, RULES, ECON, SERVER_TICK_HZ, MAX_REWIND_MS, MAX_ACTIVE_PLAYERS, MAX_SPECTATORS,
-  otherTeam, PF,
+  PHASE, RULES, ECON, SERVER_TICK_HZ, MAX_REWIND_MS, MAX_ACTIVE_PLAYERS, MAX_PER_TEAM, MAX_SPECTATORS,
+  otherTeam, PF, TEAM_INFO,
 } from '../shared/constants.js';
 import {
   WEAPONS, GRENADE_TYPES, MAX_GRENADES, DEFAULT_PISTOL, SLOT_ORDER, isGun, ZONE_MULT,
@@ -112,6 +112,14 @@ export class Room {
     return out;
   }
 
+  teamPlayers(team) {
+    return this.players().filter((p) => p.team === team);
+  }
+
+  bothTeams() {
+    return this.teamPlayers('atk').length > 0 && this.teamPlayers('def').length > 0;
+  }
+
   isWarm() {
     return this.phase === PHASE.WARMUP || this.phase === PHASE.COUNTDOWN;
   }
@@ -120,6 +128,8 @@ export class Room {
     return {
       code: this.code,
       players: this.players().map((p) => p.name),
+      teams: { atk: this.teamPlayers('atk').length, def: this.teamPlayers('def').length },
+      full: this.players().length >= MAX_ACTIVE_PLAYERS,
       spectators: this.clients.size - this.players().length,
       phase: this.phase,
       score: this.score,
@@ -157,11 +167,10 @@ export class Room {
   // ---------- entrada / saída ----------
 
   addClient(ws, name) {
-    const active = this.players();
-    let role = active.length < MAX_ACTIVE_PLAYERS ? 'player' : 'spec';
-    if (role === 'spec' && this.clients.size - active.length >= MAX_SPECTATORS) return null;
+    // todo mundo entra olhando o mapa e depois escolhe o time (handleTeam)
+    if (this.clients.size >= MAX_ACTIVE_PLAYERS + MAX_SPECTATORS) return null;
     const c = {
-      id: nextId++, name, ws, role, team: null,
+      id: nextId++, name, ws, role: 'spec', team: null, lastTeam: -1e9,
       alive: false, hp: 100, armor: 0, helmet: false, kit: false, money: RULES.startMoney,
       kills: 0, deaths: 0, ping: 0,
       x: 0, y: 0, z: 0, yaw: 0, pitch: 0, crouch: 0, onGround: true, vx: 0, vy: 0, vz: 0, scoped: 0,
@@ -171,7 +180,6 @@ export class Room {
       rateWindow: 0, rateCount: 0, lastChat: 0,
     };
     this.clients.set(c.id, c);
-    if (role === 'player') this.initPlayer(c, active[0] ? otherTeam(active[0].team) : 'atk');
 
     this.send(c, {
       t: 'welcome', id: c.id, code: this.code, role: c.role, team: c.team, st: now(),
@@ -181,19 +189,74 @@ export class Room {
       smokes: this.smokes.map((s) => ({ x: s.x, y: s.y, z: s.z, until: s.until })),
     });
     this.broadcast({ t: 'join', p: this.publicPlayer(c) }, c);
-    this.sysChat(`${name} entrou ${role === 'spec' ? 'como espectador' : 'na partida'}.`);
-
-    if (role === 'player') {
-      this.spawnWarm(c);
-      if (this.players().length === MAX_ACTIVE_PLAYERS && this.phase === PHASE.WARMUP) this.startCountdown();
-    }
     return c;
   }
 
-  initPlayer(c, team) {
+  // Escolha de time: 'atk' (TR), 'def' (CT), 'auto' ou 'spec'
+  handleTeam(c, want) {
+    const t = now();
+    if (t - c.lastTeam < 700) { this.sendTeam(c); return; }
+    let team = want;
+    if (team === 'auto') {
+      const n = (x) => this.teamPlayers(x).filter((p) => p !== c).length;
+      team = n('atk') === n('def') ? (Math.random() < 0.5 ? 'atk' : 'def') : n('atk') < n('def') ? 'atk' : 'def';
+    }
+    if (team !== 'atk' && team !== 'def' && team !== 'spec') return;
+    if (team === 'spec' ? c.role === 'spec' && c.lastTeam > 0 : c.team === team) { this.sendTeam(c); return; }
+    if (team !== 'spec' && this.teamPlayers(team).length >= MAX_PER_TEAM) {
+      this.send(c, { t: 'teamFail', msg: `O time ${TEAM_INFO[team].short} está cheio.` });
+      return;
+    }
+    c.lastTeam = t;
+    const wasPlayer = c.role === 'player';
+    if (wasPlayer) this.takeOut(c);
+    if (team === 'spec') {
+      c.role = 'spec'; c.team = null;
+      this.sysChat(`${c.name} está assistindo.`);
+    } else {
+      this.initPlayer(c, team, wasPlayer);
+      this.sysChat(`${c.name} entrou no time ${TEAM_INFO[team].short}.`);
+    }
+    this.sendTeam(c);
+    this.broadcast({ t: 'join', p: this.publicPlayer(c) }, c);
+
+    if (this.isWarm() || (wasPlayer && !this.bothTeams())) { this.afterRosterChange(c); return; }
+    if (c.role === 'player' && this.phase === PHASE.FREEZE) this.spawnRound(c); // rodada ainda não começou: entra já
+    this.checkRoundEnd();
+    this.sendBoard();
+  }
+
+  sendTeam(c) {
+    this.send(c, { t: 'team', team: c.team, role: c.role, wait: c.role === 'player' && !c.alive && !this.isWarm() && this.phase !== PHASE.FREEZE });
+  }
+
+  // Tira o jogador do mapa sem contar morte: larga a bomba e a arma para o time
+  takeOut(c) {
+    if (c.alive && !this.isWarm()) {
+      if (c.inv.bomb) this.dropBomb(c, true);
+      const slot = c.inv.primary ? 'primary' : null;
+      if (slot) this.dropItem(c, slot, true);
+    }
+    if (c.defusing) this.broadcast({ t: 'defuse', id: c.id, on: false });
+    c.alive = false; c.respawnAt = 0;
+    c.planting = null; c.defusing = null; c.reloading = false; c.scoped = 0;
+    c.inv = emptyInventory(); c.cur = 'knife';
+  }
+
+  // Alguém entrou, saiu ou trocou de lado: decide se a partida pode começar ou precisa esperar
+  afterRosterChange(joined = null) {
+    if (this.isWarm()) {
+      if (joined && joined.role === 'player') this.spawnWarm(joined);
+      if (!this.bothTeams()) { if (this.phase === PHASE.COUNTDOWN) this.resetToWarmup(); } else if (this.phase === PHASE.WARMUP) this.startCountdown();
+    } else if (!this.bothTeams()) this.resetToWarmup();
+    else this.checkRoundEnd();
+  }
+
+  initPlayer(c, team, keepScore = false) {
     c.role = 'player';
     c.team = team;
-    c.kills = 0; c.deaths = 0;
+    c.alive = false;
+    if (!keepScore) { c.kills = 0; c.deaths = 0; }
     c.money = this.isWarm() ? RULES.maxMoney : RULES.startMoney;
     c.inv = newInventory();
     c.armor = 0; c.helmet = false; c.kit = false;
@@ -202,21 +265,12 @@ export class Room {
   removeClient(id) {
     const c = this.clients.get(id);
     if (!c) return;
+    const wasPlayer = c.role === 'player';
+    if (wasPlayer) this.takeOut(c);
     this.clients.delete(id);
     this.broadcast({ t: 'leave', id });
     if (c.name) this.sysChat(`${c.name} saiu.`);
-    if (c.role === 'player') {
-      // promove um espectador, se houver
-      const spec = [...this.clients.values()].find((x) => x.role === 'spec');
-      const remaining = this.players();
-      if (spec) {
-        this.initPlayer(spec, remaining[0] ? otherTeam(remaining[0].team) : 'atk');
-        this.send(spec, { t: 'promoted', team: spec.team });
-        this.broadcast({ t: 'join', p: this.publicPlayer(spec) }, spec);
-      }
-      this.resetToWarmup();
-      if (this.players().length === MAX_ACTIVE_PLAYERS) this.startCountdown();
-    }
+    if (wasPlayer && this.clients.size) this.afterRosterChange();
     if (this.clients.size === 0) this.manager.removeRoom(this);
   }
 
@@ -243,7 +297,7 @@ export class Room {
     this.phase = PHASE.COUNTDOWN;
     this.phaseEnd = now() + RULES.matchStartCountdown * 1000;
     this.broadcastRound();
-    this.sysChat('Oponente encontrado! A partida vai começar.');
+    this.sysChat('Os dois times têm gente. A partida vai começar!');
   }
 
   startMatch() {
@@ -267,22 +321,35 @@ export class Room {
     this.buyEnd = this.phaseEnd + RULES.buyTime * 1000;
     this.items = []; this.nades = []; this.smokes = []; this.bomb = null;
     this.broadcast({ t: 'clear' });
-    let idx = { atk: 0, def: 0 };
-    for (const p of this.players()) {
-      if (!p.alive) {
-        p.inv = newInventory();
-        p.armor = 0; p.helmet = false; p.kit = false;
-      }
-      p.hp = 100;
-      p.alive = true;
-      p.inv.bomb = p.team === 'atk';
-      p.planting = null; p.defusing = null; p.reloading = false; p.scoped = 0;
-      p.cur = p.inv.primary ? 'primary' : 'secondary';
-      this.spawnAt(p, idx[p.team]++);
-    }
+    // um só TR leva a bomba, sorteado a cada rodada
+    const atk = this.teamPlayers('atk');
+    const carrier = atk[Math.floor(Math.random() * atk.length)];
+    const idx = { atk: 0, def: 0 };
     this.broadcastRound();
-    for (const p of this.players()) { this.sendInv(p, true); this.sendStat(p); }
+    for (const p of this.players()) this.spawnRound(p, p === carrier, idx[p.team]++);
     this.sendBoard();
+  }
+
+  spawnRound(p, bomb = false, index = this.freeSpawn(p)) {
+    if (!p.alive) {
+      p.inv = newInventory();
+      p.armor = 0; p.helmet = false; p.kit = false;
+    }
+    p.hp = 100;
+    p.alive = true;
+    p.inv.bomb = bomb;
+    p.planting = null; p.defusing = null; p.reloading = false; p.scoped = 0;
+    p.cur = p.inv.primary ? 'primary' : 'secondary';
+    this.spawnAt(p, index);
+    this.sendInv(p, true);
+    this.sendStat(p);
+  }
+
+  // Primeiro ponto do time sem ninguém em cima
+  freeSpawn(p) {
+    const list = SPAWNS[p.team] || SPAWNS.atk;
+    const i = list.findIndex((s) => !this.players().some((q) => q !== p && q.alive && Math.hypot(q.x - s.x, q.z - s.z) < 1));
+    return i < 0 ? Math.floor(Math.random() * list.length) : i;
   }
 
   spawnAt(p, index = 0) {
@@ -305,8 +372,7 @@ export class Room {
     p.inv.bomb = false;
     p.cur = bestSlot(p);
     p.money = RULES.maxMoney;
-    const others = this.players().filter((x) => x !== p && x.team === p.team).length;
-    this.spawnAt(p, others);
+    this.spawnAt(p, this.freeSpawn(p));
     this.sendInv(p, true);
     this.sendStat(p);
   }
@@ -393,6 +459,7 @@ export class Room {
           this.phase = PHASE.LIVE;
           this.phaseEnd = t + RULES.roundTime * 1000;
           this.broadcastRound();
+          this.checkRoundEnd();
         }
         break;
       case PHASE.LIVE:
@@ -403,7 +470,7 @@ export class Room {
         break;
       case PHASE.GAMEOVER:
         if (t >= this.phaseEnd) {
-          if (this.players().length === MAX_ACTIVE_PLAYERS) this.startMatch();
+          if (this.bothTeams()) this.startMatch();
           else this.resetToWarmup();
         }
         break;
@@ -436,6 +503,7 @@ export class Room {
       if (p.defusing) f |= PF.DEFUSE;
       if (p.scoped) f |= PF.SCOPED;
       if (p.reloading) f |= PF.RELOAD;
+      if (p.alive && p.inv.bomb) f |= PF.BOMB;
       const w = weaponOfSlot(p, p.cur);
       players.push([p.id, r3(p.x), r3(p.y), r3(p.z), r3(p.yaw), r3(p.pitch), r2(p.crouch), f, w ? w.id : 'knife', Math.round(p.stT * 10) / 10]);
     }
@@ -463,6 +531,7 @@ export class Room {
       case 'buy': return this.handleBuy(c, m.i);
       case 'drop': return this.handleDrop(c);
       case 'use': return this.handleUse(c);
+      case 'team': return this.handleTeam(c, m.team);
       case 'plant': return this.handlePlant(c, !!m.on);
       case 'defuse': return this.handleDefuse(c, !!m.on);
       case 'scope': c.scoped = clamp(m.z | 0, 0, 2); return;
@@ -664,6 +733,7 @@ export class Room {
     victim.planting = null; victim.defusing = null; victim.reloading = false; victim.scoped = 0;
     const slot = victim.inv.primary ? 'primary' : victim.inv.secondary ? 'secondary' : null;
     if (slot && !this.isWarm()) this.dropItem(victim, slot, true);
+    if (victim.inv.bomb && !this.isWarm()) this.dropBomb(victim, true);
     victim.inv = emptyInventory();
     victim.kit = false;
     victim.cur = 'knife';
@@ -797,7 +867,7 @@ export class Room {
       if (c.money < price) return deny('Dinheiro insuficiente.');
       c.armor = 100; c.helmet = true;
     } else if (item === 'kit') {
-      if (c.team !== 'def') return deny('Só defensores usam kit.');
+      if (c.team !== 'def') return deny('Só CT usa kit.');
       if (c.kit) return deny('Você já tem kit.');
       price = 400;
       if (c.money < price) return deny('Dinheiro insuficiente.');
@@ -816,11 +886,22 @@ export class Room {
     const g = c.inv[slot];
     if (!g) return null;
     c.inv[slot] = null;
-    if (this.items.length >= 14) this.items.shift();
+    if (this.items.length >= 30) this.items.splice(this.items.findIndex((i) => i.wid !== 'bomb'), 1);
+    return this.throwItem(c, slot, { wid: g.wid, mag: g.mag, res: g.res }, fromDeath);
+  }
+
+  dropBomb(c, fromDeath) {
+    c.inv.bomb = false;
+    c.planting = null;
+    this.throwItem(c, 'bomb', { wid: 'bomb', mag: 0, res: 0 }, fromDeath);
+    for (const p of this.teamPlayers('atk')) if (p !== c) this.send(p, { t: 'bombDrop', by: c.id });
+  }
+
+  throwItem(c, slot, what, fromDeath) {
     const d = dirFromAngles(c.yaw, 0);
     const sp = fromDeath ? 1.2 : 4.2;
     const it = {
-      id: nextId++, wid: g.wid, mag: g.mag, res: g.res,
+      id: nextId++, ...what,
       x: c.x, y: c.y + (fromDeath ? 0.7 : 1.3), z: c.z,
       vx: d[0] * sp + clamp(c.vx, -6, 6) * 0.5, vy: fromDeath ? 1 : 2, vz: d[2] * sp + clamp(c.vz, -6, 6) * 0.5,
       r: 0.12, born: now(), dropper: c.id, yaw: c.yaw + (Math.random() - 0.5), resting: false,
@@ -831,6 +912,7 @@ export class Room {
   }
 
   handleDrop(c) {
+    if (c.alive && c.cur === 'bomb' && c.inv.bomb) { this.dropBomb(c, false); this.sendInv(c, true); return; }
     if (!c.alive || (c.cur !== 'primary' && c.cur !== 'secondary')) return;
     if (!c.inv[c.cur]) return;
     c.reloading = false;
@@ -840,7 +922,8 @@ export class Room {
 
   giveItem(c, it) {
     const w = WEAPONS[it.wid];
-    c.inv[w.slot] = { wid: it.wid, mag: it.mag, res: it.res };
+    if (it.wid === 'bomb') c.inv.bomb = true;
+    else c.inv[w.slot] = { wid: it.wid, mag: it.mag, res: it.res };
     this.items = this.items.filter((x) => x !== it);
     this.sendInv(c, false);
     this.send(c, { t: 'pickup', w: it.wid });
@@ -850,6 +933,7 @@ export class Room {
     if (!c.alive) return;
     let best = null, bd = 1.7;
     for (const it of this.items) {
+      if (it.wid === 'bomb') continue; // essa se pega passando por cima
       const d = Math.hypot(it.x - c.x, it.z - c.z);
       if (d < bd && it.y > c.y - 0.6 && it.y < c.y + 1.9) { bd = d; best = it; }
     }
@@ -876,7 +960,7 @@ export class Room {
         if (t - it.born < 350) continue;
         if (it.dropper === c.id && t - it.born < 1500) continue;
         const w = WEAPONS[it.wid];
-        if (c.inv[w.slot]) continue;
+        if (it.wid === 'bomb' ? c.team !== 'atk' || (this.phase !== PHASE.LIVE && this.phase !== PHASE.FREEZE) : c.inv[w.slot]) continue;
         if (Math.hypot(it.x - c.x, it.z - c.z) < 1.0 && it.y > c.y - 0.6 && it.y < c.y + 1.9) {
           this.giveItem(c, it);
           break;
@@ -947,6 +1031,7 @@ export class Room {
       const R = WEAPONS.he.radius;
       for (const q of this.players()) {
         if (!q.alive) continue;
+        if (owner && q !== owner && q.team === owner.team) continue; // granada não machuca aliado
         const cpos = [q.x, q.y + 1.0, q.z];
         const dist = Math.hypot(cpos[0] - pos[0], cpos[1] - pos[1], cpos[2] - pos[2]);
         if (dist > R) continue;
@@ -1043,7 +1128,7 @@ export class Room {
       let dmg = 230 * Math.pow(1 - dist / 22, 1.5);
       if (q.armor > 0) dmg *= 0.82;
       if (dmg < 1) continue;
-      this.applyDamage(q, planter && planter.role === 'player' && planter !== q ? planter : null, Math.round(dmg), 0, 'bomb', 'chest', [b.x, b.y, b.z]);
+      this.applyDamage(q, planter && planter.role === 'player' && planter.team !== q.team ? planter : null, Math.round(dmg), 0, 'bomb', 'chest', [b.x, b.y, b.z]);
     }
     if (this.phase === PHASE.PLANTED) this.endRound('atk', 'bomb');
   }
@@ -1057,7 +1142,7 @@ export class Room {
     const text = String(m.m || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120);
     if (!text) return;
     if (text === '/reiniciar' || text === '/restart') {
-      if (c.role === 'player' && this.players().length === MAX_ACTIVE_PLAYERS) {
+      if (c.role === 'player' && this.bothTeams()) {
         this.sysChat(`${c.name} reiniciou a partida.`);
         this.resetToWarmup();
         this.startCountdown();
