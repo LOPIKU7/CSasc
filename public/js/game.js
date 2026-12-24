@@ -14,7 +14,9 @@ import { createTextures } from './textures.js';
 import { buildWorld } from './world.js';
 import {
   PlayerModel, ViewModel, Spring, makeEnvironment, buildBombModel, buildNadeModel, buildItemModel, setFlashTexture,
+  boltTime,
 } from './models.js';
+import { ScopeView } from './scope.js';
 import { Effects } from './effects.js';
 
 const STEP = 1 / 120;
@@ -141,6 +143,7 @@ export class Game {
     this.scene.environment = env;
     this.vm = new ViewModel(env);
     this.vm.setTeam(this.team || 'atk');
+    this.scopeView = new ScopeView();
     this.bombModel = buildBombModel();
     this.bombModel.visible = false;
     this.scene.add(this.bombModel);
@@ -191,6 +194,7 @@ export class Game {
     try {
       this.renderer.render(this.scene, this.camera);
       this.renderer.render(this.vm.scene, this.vm.camera);
+      this.scopeView.render(this.renderer, 0, 0);
     } catch (e) { console.error('[warmup]', e); }
     this.vm.scene.remove(guns);
     for (const m of this.modelPool) this.scene.remove(m.root);
@@ -651,7 +655,7 @@ export class Game {
     const w = WEAPONS[m.w];
     if (!w) return;
     this.audio.shot(w.sound, pos);
-    if (w.type === 'sniper') this.audio.bolt(pos);
+    if (w.type === 'sniper') this.audio.bolt(pos, boltTime(w));
     if (w.type === 'shotgun') this.audio.pump(pos);
     let muzzle = m.o;
     if (r && r.model.root.visible) {
@@ -892,12 +896,12 @@ export class Game {
 
     this.net.send({ t: 'fire', o: eye.map(r3), d: dirs.map((d) => d.map(r4)), rt: Math.round(this.renderTime()), w: g.wid });
 
-    this.vm.fire(now);
+    this.vm.fire(now, g.mag);
     this.audio.shot(w.sound, null);
     const muzzle = this.muzzleWorld();
     this.effects.muzzleLight(muzzle);
     dirs.forEach((d, i) => this.localTrace(eye, d, muzzle, i < 3));
-    if (w.type === 'sniper') this.audio.bolt();
+    if (w.type === 'sniper') this.audio.bolt(null, boltTime(w));
     if (w.type === 'shotgun') this.audio.pump();
     if (scoped) {
       ws.lastZoom = ws.scoped;
@@ -1521,7 +1525,9 @@ export class Game {
     r.render(this.scene, this.camera);
     const w = this.curWeapon();
     const scopedSniper = this.ws.scoped && w.type === 'sniper';
-    if (this.role === 'player' && this.alive && !scopedSniper) {
+    if (this.role !== 'player' || !this.alive) return;
+    if (scopedSniper) this.scopeView.render(r, this.vm.swayYaw.x * 0.8, this.vm.swayPitch.x * 0.8);
+    else {
       r.clearDepth();
       r.render(this.vm.scene, this.vm.camera);
     }
@@ -1571,7 +1577,6 @@ export class Game {
     }
     this.chGap = damp(this.chGap, gap, 26, dt);
     hud.crosshair(this.chGap, showCh, this.settings.chColor, this.settings.chSize, this.settings.chDot);
-    hud.setScope(this.role === 'player' && this.alive && scoped && w.type === 'sniper');
 
     // inimigo na mira + minimapa
     let targetName = '';

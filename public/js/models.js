@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { WEAPONS } from '/shared/weapons.js';
 import { TEAM_INFO } from '/shared/constants.js';
-import { Kit, rbox, loft, tube, turned, bone } from './shapes.js';
+import { Kit, rbox, loft, tube, turned, bone, rod } from './shapes.js';
 import { MAT, GUN_IDS, buildGun } from './guns.js';
 
 export { MAT, buildGun, TEAM_INFO };
@@ -64,6 +64,18 @@ function gripHand(k, side = 1, s = 1, trigger = true, dy = 0) {
     k.chain([G, G, F, F], 0.0118 * s, 0.0088 * s, [X(0.03, y, zc + 0.012), X(0.029, y + 0.001, zc - 0.03), X(0.006, y - 0.001, zc - 0.05), X(-0.02, y - 0.002, zc - 0.036), X(-0.024, y - 0.003, zc - 0.014)]);
   }
   k.chain([G, G, F], 0.0135 * s, 0.0098 * s, [X(0.012, -0.004, 0.066), X(-0.014, 0.006, 0.048), X(-0.024, 0.004, 0.018), X(-0.0235, 0.002, -0.008)]);
+}
+
+// Punho fechado na bolinha do ferrolho (centro em FIST)
+function boltHand(k) {
+  const G = MAT.glove, F = MAT.skin;
+  k.limb(G, 0.021, 0.022, [0.02, -0.036, 0.044], [0.018, -0.066, 0.052]);
+  k.limb(G, 0.019, 0.022, [0.006, -0.03, 0.05], [0.012, -0.06, 0.08]);
+  for (let i = 0; i < 4; i++) {
+    const y = -0.024 - i * 0.0175, z = 0.03 + i * 0.003;
+    k.chain([G, G, G, F], 0.0116, 0.0088, [[0.03, y, z + 0.012], [0.029, y, z - 0.018], [0.01, y, z - 0.031], [-0.009, y, z - 0.02], [-0.008, y, z + 0.002]]);
+  }
+  k.chain([G, G, F], 0.0132, 0.0098, [[0.008, -0.014, 0.056], [-0.013, -0.012, 0.038], [-0.014, -0.022, 0.018], [-0.004, -0.032, 0.004]]);
 }
 
 // Mão aberta segurando por baixo (apoio do cano)
@@ -471,6 +483,9 @@ const VM_OFFSET = {
   bomb: [0.0, -0.17, -0.4, 0.55, 0],
 };
 
+const FIST = new THREE.Vector3(0.008, -0.046, 0.024); // centro da mão fechada, onde fica o que ela segura
+// Quanto tempo o ferrolho leva: termina antes do próximo tiro
+export const boltTime = (w) => w.rate * 0.88;
 // Braços prontos por tipo de pega; a cor da manga é do time.
 const armCache = new Map();
 function bakedArms(kind, hold, sleeve) {
@@ -498,6 +513,12 @@ function bakedArms(kind, hold, sleeve) {
       }
     }
     a = { r: r.bake(), l: l.bake() };
+    if (kind === 'sniper') { // a mesma mão, sem o dedo no gatilho, para puxar o ferrolho
+      const f = new Kit();
+      boltHand(f);
+      forearm(f, [0.013, -0.056, 0.082], [0.1, -0.27, 0.46], sleeve);
+      a.fist = f.bake();
+    }
     armCache.set(key, a);
   }
   return a;
@@ -538,7 +559,13 @@ export class ViewModel {
     this.primeT = 0; this.primed = false;
     this.throwT = 1;
     this.bobT = 0; this.bobAmt = 0;
-    this.slideT = 1;
+    this.slideT = 1; this.chambered = true;
+    // cápsula que pula da culatra
+    this.shell = new THREE.Group();
+    this.shell.add(new THREE.Mesh(rod(0.006, -0.026, 0.026, 0.0052), new THREE.MeshStandardMaterial({ color: 0xd2a24c, roughness: 0.3, metalness: 0.8 })));
+    this.shell.visible = false;
+    this.shellV = new THREE.Vector3();
+    this.scene.add(this.shell);
     this.aim = 0; // 0 = arma ao lado, 1 = olho na mira
     this.air = 0; this.idle = 0;
     // molas: atraso da mira, inércia do corpo, recuo
@@ -571,7 +598,12 @@ export class ViewModel {
     this.kind = kindOf(wid);
     this.gun = buildGun(wid);
     const a = bakedArms(this.kind, !!this.gun.userData.hold, this.sleeve);
-    meshes(a.r, this.gun);
+    this.right = meshes(a.r, new THREE.Group());
+    this.gun.add(this.right);
+    this.fist = a.fist ? meshes(a.fist, new THREE.Group()) : null;
+    if (this.fist) { this.fist.visible = false; this.gun.add(this.fist); }
+    this.chambered = true;
+    this.shell.visible = false;
     this.left = meshes(a.l, new THREE.Group());
     this.gun.add(this.left);
     if (this.kind === 'grenade') for (const n of ['body']) this.gun.getObjectByName(n).position.set(-0.004, -0.04, 0.004);
@@ -592,13 +624,13 @@ export class ViewModel {
     this.gun.visible = true;
   }
 
-  fire(now) {
+  fire(now, left = 1) {
     if (this.kind === 'knife' || this.kind === 'grenade' || this.kind === 'bomb') return;
     const heavy = this.kind === 'sniper' || this.kind === 'shotgun', big = heavy || this.wid === 'cascavel';
     this.back.v += big ? 2.1 : this.kind === 'pistol' ? 1.15 : 0.95;
     this.rise.v += big ? 3.6 : this.kind === 'pistol' ? 2.2 : 0.8;
     this.twist.v += (Math.random() - 0.5) * (big ? 2.4 : 1.4);
-    this.slideT = 0;
+    this.slideT = 0; this.chambered = left > 0;
     this.flash.visible = true;
     this.flash.material.rotation = Math.random() * Math.PI;
     this.flash.scale.setScalar((heavy ? 0.34 : 0.2 + Math.random() * 0.06) * (1 - this.aim * 0.5));
@@ -666,6 +698,7 @@ export class ViewModel {
 
     this.animateReload(rl);
     this.animateSlide(dt);
+    this.animateShell(dt);
 
     if (this.kind === 'knife' && this.swingT < 1) {
       const t = this.swingT;
@@ -734,11 +767,64 @@ export class ViewModel {
     m.visible = !(t > 0.4 && t < 0.49);
   }
 
+  // Ferrolho dos rifles de precisão: a mão sai do punho, destrava a alavanca, puxa (a cápsula pula),
+  // empurra a próxima bala para dentro, trava e volta para o gatilho
+  animateBolt(t, was) {
+    const g = this.gun, b = g.userData.bolt, s = g.userData.slide;
+    if (this.reloading) { // depois de trocar o carregador, engatilha
+      t = this.reloadT > 0.7 ? clamp(0.06 + (this.reloadT - 0.7) / 0.27, 0, 1) : t;
+      if (this.reloadT > 0.5) this.chambered = true;
+    }
+    const hand = span(t, 0.08, 0.24) * (1 - span(t, 0.84, 1));
+    const lift = span(t, 0.24, 0.35) * (1 - span(t, 0.73, 0.82)), pull = span(t, 0.36, 0.5) * (1 - span(t, 0.58, 0.72));
+    const a = lift * 0.95, sn = Math.sin(a), cs = Math.cos(a);
+    s.rotation.z = a; // gira no próprio eixo, não no do punho
+    s.position.set(sn * b.y, b.y - cs * b.y, pull * b.pull);
+    g.userData.round.visible = this.chambered;
+    g.userData.round.position.y = -0.006 * (1 - span(t, 0.44, 0.56));
+
+    // a mão acompanha a bolinha da alavanca
+    const F = this.fist, R = this.right, dy = b.ball[1] - b.y;
+    F.visible = hand > 0.02;
+    R.visible = !F.visible;
+    if (F.visible) {
+      _a.set(b.ball[0] * cs - dy * sn, b.y + b.ball[0] * sn + dy * cs, b.ball[2] + pull * b.pull);
+      _b.copy(FIST).lerp(_a, hand);
+      _b.x += Math.sin(hand * Math.PI) * 0.035; // contorna a coronha
+      F.rotation.set(0, 0, hand * (0.55 + lift * 0.35));
+      F.position.copy(_b).sub(_c.copy(FIST).applyEuler(F.rotation));
+    }
+    // deita a arma para mostrar a culatra
+    const show = span(t, 0.12, 0.34) * (1 - span(t, 0.74, 0.98)) * (this.reloading ? 0.4 : 1);
+    this.root.rotation.z += show * 0.3;
+    this.root.rotation.x += pull * 0.045 + show * 0.05;
+    this.root.position.x -= show * 0.085;
+    this.root.position.z -= show * 0.03;
+
+    if (was < 0.47 && this.slideT >= 0.47) {
+      g.updateWorldMatrix(true, false);
+      this.shell.position.set(...b.port).applyMatrix4(g.matrixWorld);
+      g.getWorldQuaternion(this.shell.quaternion);
+      this.shell.scale.setScalar(b.shell / 0.0135);
+      this.shellV.set(0.55 + Math.random() * 0.15, 0.95, 0.12);
+      this.shell.visible = true;
+    }
+  }
+
+  animateShell(dt) {
+    const c = this.shell;
+    if (!c.visible) return;
+    this.shellV.y -= 4.6 * dt;
+    c.position.addScaledVector(this.shellV, dt);
+    c.rotateX(13 * dt); c.rotateY(7 * dt);
+    if (c.position.y < -0.7) c.visible = false;
+  }
+
   // Ferrolho da pistola, bombeio da 12 e ferrolho dos rifles de precisão
   animateSlide(dt) {
     const g = this.gun, s = g.userData.slide, k = this.kind;
     if (!s.children.length) return;
-    const dur = k === 'shotgun' ? 0.75 : k === 'sniper' ? 1.0 : 0.13;
+    const dur = k === 'shotgun' ? 0.75 : k === 'sniper' ? boltTime(WEAPONS[this.wid]) : 0.13, was = this.slideT;
     if (this.slideT < 1) this.slideT = Math.min(1, this.slideT + dt / dur);
     const t = this.slideT;
     s.position.set(0, 0, 0);
@@ -749,11 +835,7 @@ export class ViewModel {
       if (!this.reloading) this.left.position.z += p * 0.1;
       this.root.rotation.x += p * 0.03;
     } else if (k === 'sniper') {
-      const lift = span(t, 0.26, 0.4) * (1 - span(t, 0.82, 0.94)), pull = span(t, 0.4, 0.58) * (1 - span(t, 0.62, 0.8));
-      s.rotation.z = lift * 0.75;
-      s.position.set(-lift * 0.02, lift * 0.012, pull * 0.085);
-      this.root.rotation.z += lift * 0.09;
-      this.root.rotation.x += pull * 0.05;
+      this.animateBolt(t, was);
     } else {
       let p = Math.sin(Math.min(1, t) * Math.PI);
       // puxa o ferrolho no fim da recarga

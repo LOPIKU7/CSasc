@@ -22,7 +22,7 @@ export class HUD {
       'hud', 'minimap', 'score-atk', 'score-def', 'tag-atk', 'tag-def', 'timer', 'phase-label', 'killfeed', 'netinfo',
       'crosshair', 'hitmarker', 'target-name', 'center-msg', 'hint', 'progress', 'hp-val', 'armor-val', 'armor-ico',
       'money-val', 'money-delta', 'team-badge', 'inv-slots', 'weapon-name', 'ammo-mag', 'ammo-res', 'chat', 'chat-log',
-      'chat-input', 'scope', 'flash', 'smoke-overlay', 'dmg-vignette', 'dmg-dir', 'dead-overlay', 'dead-sub', 'buy-menu',
+      'chat-input', 'flash', 'smoke-overlay', 'dmg-vignette', 'dmg-dir', 'dead-overlay', 'dead-sub', 'buy-menu',
       'buy-grid', 'buy-money', 'buy-close', 'scoreboard', 'sb-body', 'sb-room', 'sb-specs', 'pause', 'pause-title',
       'pause-room', 'share-link',
     ]) this.e[id] = $(id);
@@ -251,10 +251,6 @@ export class HUD {
   setSmoke(a) {
     const v = Math.max(0, Math.min(1, a));
     if (this.cache.smoke !== v) { this.cache.smoke = v; this.e['smoke-overlay'].style.opacity = v.toFixed(3); }
-  }
-
-  setScope(on) {
-    this.setClass(this.e.scope, 'show', on);
   }
 
   setDead(show, sub) {

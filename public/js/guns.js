@@ -67,6 +67,29 @@ function blade(k, a, base, top, w = 0.0038) {
   k.add(new THREE.SphereGeometry(w * 0.62, 12, 10), M.bead, 0, top - w * 0.5, -a + 0.0026);
 }
 
+// Caixa da culatra aberta no alto à direita, por onde a cápsula sai e se vê a próxima bala
+function receiver(k, r, wall, y, a0, p0, p1, a1) {
+  k.add(rod(r, a0, p0), M.dark, 0, y, 0);
+  k.add(rod(r, p1, a1), M.dark, 0, y, 0);
+  const from = 1.75, len = Math.PI * 2 - 2.1, ri = r - wall, L = [p0 - 0.004, p1 + 0.004];
+  const shell = new THREE.LatheGeometry([[ri, L[1]], [ri, L[0]], [r, L[0]], [r, L[1]]].map(([x, h]) => new THREE.Vector2(x, h)), 20, from, len).rotateX(-Math.PI / 2);
+  k.add(shell, M.dark, 0, y, 0);
+  for (const f of [from, from + len]) k.add(rod(wall * 0.62, L[0], L[1], wall * 0.62, 8), M.mid, Math.sin(f) * (r - wall / 2), y + Math.cos(f) * (r - wall / 2), 0);
+}
+
+// Ferrolho: cilindro que corre dentro da culatra, com a alavanca atrás. Devolve os dados da animação.
+function bolt(sl, rd, mat, r, y, front, back, arm, knob) {
+  sl.add(rod(r, back + 0.014, front), mat, 0, y, 0);
+  sl.add(rod(r * 1.18, back, back + 0.022), M.dark, 0, y, 0);
+  const z = -back - 0.011, ball = [arm, y - arm * 0.52, z + 0.006];
+  sl.limb(mat, r * 0.42, r * 0.4, [r * 0.6, y - 0.002, z], ball);
+  sl.add(new THREE.SphereGeometry(knob, 16, 12), M.poly, ...ball);
+  // próxima bala, escondida pelo ferrolho fechado
+  rd.add(rod(r * 0.4, front - 0.062, front - 0.02), M.brass, 0, y - r * 0.42, 0);
+  rd.add(rod(r * 0.34, front - 0.022, front - 0.003, r * 0.12), M.red, 0, y - r * 0.42, 0);
+  return { y, pull: 0.068, ball, port: [r, y + r * 0.8, -(front - 0.035)], shell: r };
+}
+
 function scope(k, a0, a1, y, r) {
   const L = a1 - a0;
   k.add(turned([[0, a0], [r * 1.12, a0], [r * 1.3, a0 + 0.008], [r * 1.3, a0 + 0.04], [r, a0 + 0.07], [r, a0 + L * 0.42], [r, a0 + L * 0.68], [r * 1.45, a0 + L * 0.84], [r * 1.5, a1 - 0.008], [r * 1.36, a1], [r * 1.3, a1 - 0.012], [0, a1 - 0.012]], 22), M.poly, 0, y, 0);
@@ -202,9 +225,9 @@ const BUILD = {
     for (const x of [-0.0125, 0.0125]) mag.add(ext(curved(0.115, -0.06, 0.12, 0.014, 0.24, 0.13), 0.005, 0.002), M.poly, x);
     return { sight: [0.108, 0.15, 54], muzzle: [0, 0.025, -0.66], hold: [0, -0.012, -0.32], mag: [0, -0.14, -0.13] };
   },
-  coruja(k, mag, sl) {
+  coruja(k, mag, sl, rd) {
     k.add(ext([[-0.12, -0.02, 0.012], [-0.12, 0.026, 0.012], [0.28, 0.022, 0.02], [0.3, 0.0, 0.016], [0.16, -0.022, 0.05]], 0.044, 0.016), M.olive);
-    k.add(rod(0.0165, -0.12, 0.16), M.dark, 0, 0.03, 0);
+    receiver(k, 0.0165, 0.0035, 0.03, -0.12, 0.0, 0.07, 0.16);
     k.add(rod(0.0125, 0.15, 0.71, 0.0085), M.dark, 0, 0.027, 0);
     k.add(rod(0.0125, 0.66, 0.735), M.mid, 0, 0.027, 0);
     scope(k, -0.12, 0.2, 0.086, 0.0165);
@@ -212,17 +235,15 @@ const BUILD = {
     k.add(rbox(0.03, 0.026, 0.13, 0.012), M.polySoft, 0, 0.024, 0.28);
     k.add(ext([[-0.396, 0.019, 0.008], [-0.424, 0.018, 0.012], [-0.434, -0.1, 0.012], [-0.41, -0.101, 0.008]], 0.042, 0.013), M.poly);
     guard(k, -0.026, -0.016, M.dark);
-    sl.add(rod(0.0105, -0.15, -0.1), M.mid, 0, 0.034, 0);
-    sl.limb(M.mid, 0.0045, 0.0045, [0.01, 0.034, 0.105], [0.052, 0.012, 0.112]);
-    sl.add(new THREE.SphereGeometry(0.0105, 14, 10), M.poly, 0.056, 0.01, 0.113);
+    const bo = bolt(sl, rd, M.light, 0.0115, 0.03, 0.074, -0.142, 0.054, 0.0105);
     mag.add(rbox(0.026, 0.09, 0.062, 0.007), M.dark, 0, -0.05, -0.105, -0.06);
-    return { muzzle: [0, 0.025, -0.73], hold: [0, -0.02, -0.25], mag: [0, -0.1, -0.105] };
+    return { bolt: bo, muzzle: [0, 0.025, -0.73], hold: [0, -0.02, -0.25], mag: [0, -0.1, -0.105] };
   },
-  harpia(k, mag, sl) {
+  harpia(k, mag, sl, rd) {
     k.add(ext([[-0.42, 0.024, 0.02], [-0.14, 0.03, 0.04], [-0.06, 0.012, 0.03], [0.02, 0.034, 0.02], [0.34, 0.03, 0.02], [0.36, 0.004, 0.02], [0.2, -0.03, 0.04], [0.02, -0.03, 0.02], [-0.05, -0.05, 0.03], [-0.085, -0.125, 0.018], [-0.135, -0.125, 0.018], [-0.15, -0.06, 0.03], [-0.24, -0.066, 0.04], [-0.34, -0.12, 0.03], [-0.43, -0.12, 0.02]], 0.05, 0.02), M.green);
     k.add(ext([[-0.418, 0.024, 0.008], [-0.446, 0.022, 0.012], [-0.456, -0.12, 0.012], [-0.43, -0.12, 0.008]], 0.052, 0.015), M.poly);
     k.add(rbox(0.036, 0.024, 0.15, 0.011), M.polySoft, 0, 0.034, 0.3);
-    k.add(rod(0.021, -0.13, 0.2), M.dark, 0, 0.036, 0);
+    receiver(k, 0.021, 0.004, 0.036, -0.13, 0.0, 0.08, 0.2);
     k.add(rod(0.0165, 0.18, 0.84, 0.0115), M.dark, 0, 0.032, 0);
     for (let i = 0; i < 5; i++) k.add(rbox(0.0035, 0.003, 0.3, 0.001, 1), M.poly, Math.cos(i * 1.2566) * 0.0142, 0.032 + Math.sin(i * 1.2566) * 0.0142, -0.44);
     k.add(turned([[0, 0.82], [0.018, 0.82], [0.023, 0.83], [0.023, 0.852], [0.017, 0.857], [0.017, 0.864], [0.023, 0.869], [0.023, 0.89], [0.017, 0.896], [0.021, 0.902], [0.018, 0.918], [0, 0.918]], 16), M.mid, 0, 0.032, 0);
@@ -231,11 +252,9 @@ const BUILD = {
     for (const x of [-0.021, 0.021]) k.limb(M.dark, 0.0058, 0.005, [x, -0.012, -0.35], [x * 1.1, -0.03, -0.17]);
     k.add(rbox(0.05, 0.02, 0.026, 0.006), M.dark, 0, -0.004, -0.35);
     guard(k, -0.026, -0.022, M.dark);
-    sl.add(rod(0.0135, -0.18, -0.11), M.light, 0, 0.04, 0);
-    sl.limb(M.light, 0.0055, 0.0055, [0.012, 0.04, 0.12], [0.062, 0.012, 0.128]);
-    sl.add(new THREE.SphereGeometry(0.013, 14, 10), M.poly, 0.067, 0.009, 0.129);
+    const bo = bolt(sl, rd, M.light, 0.015, 0.036, 0.084, -0.154, 0.062, 0.0125);
     mag.add(rbox(0.032, 0.09, 0.088, 0.008), M.dark, 0, -0.055, -0.115, -0.05);
-    return { muzzle: [0, 0.03, -0.92], hold: [0, -0.024, -0.27], mag: [0, -0.11, -0.115] };
+    return { bolt: bo, muzzle: [0, 0.03, -0.92], hold: [0, -0.024, -0.27], mag: [0, -0.11, -0.115] };
   },
   knife(k) {
     k.add(ext([[-0.075, -0.012, 0.012], [-0.078, 0.014, 0.012], [-0.03, 0.017, 0.02], [0.035, 0.014, 0.008], [0.036, -0.014, 0.008], [0.012, -0.012, 0.012], [-0.012, -0.019, 0.014], [-0.036, -0.012, 0.014]], 0.027, 0.01), M.polySoft);
@@ -288,9 +307,9 @@ function bakedGun(wid) {
   const id = BUILD[wid] ? wid : 'knife';
   let b = baked.get(id);
   if (!b) {
-    const k = new Kit(), mag = new Kit(), sl = new Kit();
-    const info = BUILD[id](k, mag, sl);
-    b = { info, body: k.bake(), mag: mag.bake(), slide: sl.bake() };
+    const k = new Kit(), mag = new Kit(), sl = new Kit(), rd = new Kit();
+    const info = BUILD[id](k, mag, sl, rd);
+    b = { info, body: k.bake(), mag: mag.bake(), slide: sl.bake(), round: rd.bake() };
     baked.set(id, b);
   }
   return b;
@@ -310,6 +329,8 @@ export function buildGun(wid) {
   sub(b.body, 'body');
   g.userData.mag = sub(b.mag, 'mag');
   g.userData.slide = sub(b.slide, 'slide');
+  g.userData.round = sub(b.round, 'round');
+  g.userData.bolt = b.info.bolt || null;
   g.userData.muzzle = new THREE.Vector3(...b.info.muzzle);
   g.userData.hold = b.info.hold;
   g.userData.magAt = b.info.mag || null;

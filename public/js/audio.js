@@ -224,13 +224,15 @@ export class AudioEngine {
     this.noise(d, t + 0.14, 0.09, { type: 'bandpass', f0: 1100, f1: 1900, q: 2, peak: 0.6 });
   }
 
-  bolt(pos = null) {
+  // dur = tempo do ferrolho na animação: destrava, puxa, empurra, trava
+  bolt(pos = null, dur = 1.1) {
     if (!this.ok) return;
-    const t = this.ctx.currentTime + 0.35;
+    const t = this.ctx.currentTime;
     const d = this.dest(pos, 0.5, 0.05);
-    this.click(d, t, 2100);
-    this.noise(d, t + 0.05, 0.12, { type: 'bandpass', f0: 1300, f1: 2200, q: 2, peak: 0.45 });
-    this.click(d, t + 0.25, 2800);
+    this.click(d, t + dur * 0.27, 2100);
+    this.noise(d, t + dur * 0.37, 0.12, { type: 'bandpass', f0: 1300, f1: 2200, q: 2, peak: 0.45 });
+    this.noise(d, t + dur * 0.59, 0.12, { type: 'bandpass', f0: 2100, f1: 1200, q: 2, peak: 0.45 });
+    this.click(d, t + dur * 0.8, 2800);
   }
 
   knifeSwing(pos = null) {

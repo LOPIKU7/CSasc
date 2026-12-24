@@ -1,4 +1,6 @@
 :root {
+  color-scheme: dark;
+  forced-color-adjust: none;
   --bg: #13110e;
   --panel: rgba(18, 16, 13, 0.86);
   --panel-solid: #1b1814;
@@ -229,22 +231,6 @@ code { font-family: var(--mono); color: var(--accent-2); }
 }
 #chat.open #chat-input { display: block; }
 
-#scope { position: absolute; inset: 0; display: none; }
-#scope.show { display: block; }
-#scope .lens {
-  position: absolute; inset: 0;
-  background: radial-gradient(circle at center, transparent 0, transparent min(41vw, 41vh), rgba(0, 0, 0, 0.55) min(45vw, 45vh), #000 min(46vw, 46vh));
-}
-/* cruz da luneta: contorno claro por baixo do traço preto, para aparecer em fundo claro e escuro */
-#scope .reticle {
-  position: absolute; left: 50%; top: 50%; width: 92vmin; height: 92vmin; transform: translate(-50%, -50%);
-  fill: none; stroke: #0a0a0a;
-}
-#scope .halo { stroke: rgba(255, 255, 255, 0.4); stroke-width: 0.85; }
-#scope .post { stroke-width: 1.7; }
-#scope .fine { stroke-width: 0.42; }
-#scope .mil { stroke-width: 0.42; }
-#scope .center { stroke: #ff2d20; stroke-width: 0.5; }
 #flash { position: absolute; inset: 0; background: #fff; opacity: 0; }
 #smoke-overlay { position: absolute; inset: 0; background: #8d8f8f; opacity: 0; }
 #dmg-vignette {
