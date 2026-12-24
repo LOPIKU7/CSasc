@@ -24,6 +24,18 @@ export const P = {
   coyote: 0.08,       // ainda pode pular logo depois de sair da beirada
   cornerSlip: 0.22,   // contorna a quina se só esta pontinha do corpo encostou
   stepSmooth: 13,     // suavização da câmera em degraus
+  // deslizar: agachar correndo para a frente
+  slideTime: 0.75,
+  slideTop: 1.38,     // velocidade de pico / de saída, em relação à corrida da arma
+  slideOut: 0.5,
+  slideMinRun: 0.8,   // precisa estar pelo menos a isto da corrida...
+  slideMinSpeed: 3.9, // ...e a isto em m/s (mirando de luneta não desliza)
+  slideEnd: 2.0,      // abaixo disto acabou o embalo
+  slideTurn: 1.4,     // rad/s de curva
+  slideBrake: 14,     // S freia
+  slideCooldown: 0.8,
+  slideBuffer: 0.3,   // apertou agachar caindo: desliza ao tocar o chão
+  slideJump: 1.04,    // pular corta o deslize e só leva um pouco do embalo
 };
 
 const EPS = 1e-4;
@@ -80,6 +92,7 @@ export function createBody(x, y, z) {
   return {
     x, y, z, vx: 0, vy: 0, vz: 0,
     h: P.standH, crouching: false, crouchFrac: 0, onGround: false, stepUp: 0, coyote: 0,
+    slide: 0, slideMax: 0, slideCd: 0, slideBuf: 0, crouchHeld: false, // slide = segundos que faltam
   };
 }
 
@@ -105,6 +118,50 @@ function updateCrouch(boxes, s, want, dt) {
   const step = P.crouchRate * dt;
   if (s.crouchFrac < target) s.crouchFrac = Math.min(target, s.crouchFrac + step);
   else if (s.crouchFrac > target) s.crouchFrac = Math.max(target, s.crouchFrac - step);
+}
+
+function endSlide(s) {
+  s.slide = 0;
+  s.slideCd = P.slideCooldown;
+}
+
+// Começa no aperto da tecla (não ao segurar), correndo para a frente e com os pés no chão.
+function startSlide(s, cmd, dt) {
+  const press = cmd.crouch && !s.crouchHeld;
+  s.crouchHeld = !!cmd.crouch;
+  s.slideCd = Math.max(0, s.slideCd - dt);
+  // subindo no pulo não conta: é o agachar de quem quer alcançar uma caixa
+  if (press) s.slideBuf = s.onGround || s.vy <= 0 ? P.slideBuffer : 0;
+  else s.slideBuf = Math.max(0, s.slideBuf - dt);
+  if (s.slide > 0) { if (cmd.frozen) endSlide(s); return; }
+  if (!s.slideBuf || !s.onGround) return;
+  s.slideBuf = 0;
+  if (cmd.frozen || cmd.walk || cmd.fwd <= 0 || s.slideCd > 0) return;
+  const speed = Math.hypot(s.vx, s.vz);
+  if (speed < Math.max(P.slideMinSpeed, cmd.maxSpeed * P.slideMinRun)) return;
+  if (-s.vx * Math.sin(cmd.yaw) - s.vz * Math.cos(cmd.yaw) < speed * 0.5) return;
+  s.slide = P.slideTime;
+  s.slideMax = cmd.maxSpeed;
+}
+
+// Arranca rápido, segura o embalo e morre no fim. wx, wz = para onde o jogador quer ir.
+function stepSlide(s, wx, wz, steer, dt) {
+  const cur = Math.hypot(s.vx, s.vz);
+  s.slide -= dt;
+  if (s.slide <= 0 || cur < P.slideEnd) { endSlide(s); return; }
+  const t = 1 - s.slide / P.slideTime;
+  let speed = Math.min(s.slideMax * (P.slideTop - (P.slideTop - P.slideOut) * t * t), t < 0.14 ? cur + 40 * dt : cur);
+  let dx = s.vx / cur, dz = s.vz / cur;
+  if (steer) {
+    const dot = dx * wx + dz * wz;
+    if (dot < -0.2) speed = Math.max(0, speed - P.slideBrake * dt);
+    else {
+      const a = clamp(Math.atan2(dx * wz - dz * wx, dot), -P.slideTurn * dt, P.slideTurn * dt);
+      const c = Math.cos(a), n = Math.sin(a), ox = dx;
+      dx = ox * c - dz * n; dz = ox * n + dz * c;
+    }
+  }
+  s.vx = dx * speed; s.vz = dz * speed;
 }
 
 function applyFriction(s, dt) {
@@ -205,15 +262,22 @@ function slideMove(boxes, s, dt, jumped) {
 // cmd: { fwd, side (-1..1), jump, crouch, walk, yaw, maxSpeed, frozen }
 // Retorna true se pulou neste passo.
 export function stepPlayer(boxes, s, cmd, dt) {
-  updateCrouch(boxes, s, cmd.crouch, dt);
+  startSlide(s, cmd, dt);
+  updateCrouch(boxes, s, cmd.crouch || s.slide > 0, dt);
   s.onGround = s.vy <= 0.001 ? isOnGround(boxes, s) : false;
 
   let jumped = false;
   if (s.onGround) s.coyote = P.coyote; else s.coyote = Math.max(0, (s.coyote || 0) - dt);
   if (cmd.jump && s.coyote > 0 && !cmd.frozen) {
     s.vy = P.jumpVel; s.onGround = false; s.coyote = 0; jumped = true;
+    if (s.slide > 0) {
+      const k = (s.slideMax * P.slideJump) / Math.hypot(s.vx, s.vz);
+      if (k < 1) { s.vx *= k; s.vz *= k; }
+    }
   }
-  if (s.onGround) applyFriction(s, dt);
+  if (s.slide > 0 && !s.onGround) endSlide(s);
+  const sliding = s.slide > 0;
+  if (s.onGround && !sliding) applyFriction(s, dt);
 
   const fwd = cmd.frozen ? 0 : cmd.fwd;
   const side = cmd.frozen ? 0 : cmd.side;
@@ -228,7 +292,8 @@ export function stepPlayer(boxes, s, cmd, dt) {
     if (s.crouching && s.onGround) wish *= P.crouchMul;
     else if (cmd.walk) wish *= P.walkMul;
   }
-  if (s.onGround) accelerate(s, wx, wz, wish, P.accel, dt);
+  if (sliding) stepSlide(s, wx, wz, len > 1e-6, dt);
+  else if (s.onGround) accelerate(s, wx, wz, wish, P.accel, dt);
   else airAccelerate(s, wx, wz, wish, P.airAccel, dt);
 
   if (!s.onGround) {

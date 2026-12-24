@@ -102,6 +102,8 @@ export class Game {
     this.chGap = 0;
     this.camDip = new Spring(170, 0.7);
     this.camRoll = 0;
+    this.slideVis = 0;
+    this.slideDustT = 0;
     this.remote = new Map();
     this.itemMeshes = new Map();
     this.nadeMeshes = new Map();
@@ -907,7 +909,7 @@ export class Game {
     if (!b.onGround) sp += w.airSpread;
     sp += ws.spray;
     if (ws.ads && w.ads) sp *= w.ads.spread;
-    if (b.crouching && b.onGround) sp *= w.crouchMul || 1;
+    if (b.crouching && b.onGround && !b.slide) sp *= w.crouchMul || 1;
     return sp;
   }
 
@@ -1162,7 +1164,7 @@ export class Game {
       this.vm.update(dt, now, {
         aim: this.alive && this.ws.ads,
         speed: this.alive ? Math.hypot(b.vx, b.vz) : 0, ground: b.onGround, dx: this.turnX, dy: this.turnY,
-        fwd: -b.vx * sy - b.vz * cy, lat: b.vx * cy - b.vz * sy, vy: b.vy, crouch: b.crouchFrac,
+        fwd: -b.vx * sy - b.vz * cy, lat: b.vx * cy - b.vz * sy, vy: b.vy, crouch: b.crouchFrac, slide: this.alive ? this.slideVis : 0,
       });
       this.updateListener();
       this.updateHUD(now, dt);
@@ -1227,10 +1229,12 @@ export class Game {
       this.prev.eye = eyeOffset(this.body);
       const wasGround = this.body.onGround;
       const vy = this.body.vy;
+      const wasSlide = this.body.slide > 0;
       const jumped = stepPlayer(this.boxes, this.body, {
         fwd, side, jump: now < this.jumpBuf, crouch, walk, yaw: this.yaw, maxSpeed, frozen,
       }, STEP);
       if (jumped) { this.jumpBuf = 0; this.vm.jumped(); }
+      if (!wasSlide && this.body.slide > 0) { this.audio.slide(null, 0.4); this.camDip.v -= 0.6; }
       if (!wasGround && this.body.onGround && vy < -2.5) {
         if (vy < -5) this.audio.land(null, Math.min(0.5, -vy * 0.04));
         this.vm.landed(-vy);
@@ -1255,7 +1259,16 @@ export class Game {
     this.view[1] = lerp(p.y + p.eye, b.y + eyeOffset(b), a) + clamp(this.camDip.step(0, dt), -0.07, 0.02);
     this.view[2] = lerp(p.z, b.z, a);
     const lat = b.vx * Math.cos(this.yaw) - b.vz * Math.sin(this.yaw);
-    this.camRoll = damp(this.camRoll, b.onGround ? -lat * 0.0014 : 0, 9, dt);
+    this.camRoll = damp(this.camRoll, b.slide > 0 ? 0.03 : b.onGround ? -lat * 0.0014 : 0, 9, dt);
+    this.slideVis = damp(this.slideVis, b.slide > 0 ? 1 : 0, b.slide > 0 ? 14 : 8, dt);
+    if (b.slide > 0) this.slideDust(b, b.vx, b.vz, dt);
+  }
+
+  slideDust(p, vx, vz, dt) {
+    this.slideDustT += dt;
+    if (this.slideDustT < 0.03) return;
+    this.slideDustT = 0;
+    this.effects.slideDust(p.x, p.y, p.z, vx, vz);
   }
 
   updateWeapon(now, dt) {
@@ -1320,7 +1333,7 @@ export class Game {
     const b = this.body;
     this.net.send({
       t: 'st', tp: this.tp, p: [r3(b.x), r3(b.y), r3(b.z)], v: [r2(b.vx), r2(b.vy), r2(b.vz)],
-      yaw: r3(this.yaw), pitch: r3(this.pitch), c: r2(b.crouchFrac), g: b.onGround ? 1 : 0,
+      yaw: r3(this.yaw), pitch: r3(this.pitch), c: r2(b.crouchFrac), g: b.onGround ? 1 : 0, sl: b.slide > 0 ? 1 : 0,
       ct: Math.round((this.lastFrame + this.net.offset - this.accum * 1000) * 10) / 10,
     });
   }
@@ -1420,6 +1433,7 @@ export class Game {
           if (r.stepDist > 1.8) { r.stepDist = 0; this.audio.step([pose.x, pose.y + 0.1, pose.z], 1.1); }
         }
         if (!(r.flags & PF.GROUND) && (flags & PF.GROUND) && r.airT > 0.3 && alive) this.audio.land([pose.x, pose.y, pose.z], 1);
+        if (!(r.flags & PF.SLIDE) && (flags & PF.SLIDE) && alive) this.audio.slide([pose.x, pose.y + 0.1, pose.z], 1.1);
       }
       r.airT = flags & PF.GROUND ? 0 : r.airT + dt;
       if ((flags & PF.DEFUSE) && now - r.defuseTick > 500) { r.defuseTick = now; this.audio.defuseTick([pose.x, pose.y + 0.3, pose.z]); }
@@ -1435,10 +1449,14 @@ export class Game {
       const span = (pb[9] - pa[9]) / 1000;
       if (span > 0.001) { r.vx = (pb[1] - pa[1]) / span; r.vz = (pb[3] - pa[3]) / span; } else if (!(pb[7] & PF.STEP)) { r.vx = 0; r.vz = 0; }
       r.speed = Math.hypot(r.vx || 0, r.vz || 0);
+      if ((flags & PF.SLIDE) && alive) {
+        r.dustT = (r.dustT || 0) + dt;
+        if (r.dustT > 0.03) { r.dustT = 0; this.effects.slideDust(pose.x, pose.y, pose.z, r.vx || 0, r.vz || 0); }
+      }
       r.model.update(dt, {
         x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, pitch: pose.pitch, crouch: pose.crouch,
         speed: r.speed, ground: !!(flags & PF.GROUND), alive, planting: !!(flags & PF.PLANT), defusing: !!(flags & PF.DEFUSE),
-        reloading: !!(flags & PF.RELOAD), vx: r.vx || 0, vz: r.vz || 0,
+        reloading: !!(flags & PF.RELOAD), slide: !!(flags & PF.SLIDE), vx: r.vx || 0, vz: r.vz || 0,
       }, now);
     }
     for (const [id, r] of this.remote) {
@@ -1595,7 +1613,7 @@ export class Game {
     // FOV (zoom)
     const w = this.curWeapon();
     const zoom = this.alive && ws.scoped && w.zoom ? w.zoom[ws.scoped - 1] : this.alive && ws.ads && w.ads ? w.ads.zoom : 1;
-    const base = this.settings.fov;
+    const base = this.settings.fov + (this.alive ? 6 * this.slideVis : 0); // abre um pouco ao deslizar
     this.zoomVis = Math.exp(damp(Math.log(this.zoomVis), Math.log(zoom), 24, dt));
     if (Math.abs(this.zoomVis - zoom) < 0.002) this.zoomVis = zoom;
     const fov = this.zoomVis > 1 ? (2 * Math.atan(Math.tan((base * Math.PI) / 360) / this.zoomVis) * 180) / Math.PI : base;

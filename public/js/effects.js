@@ -332,6 +332,15 @@ export class Effects {
     }
   }
 
+  // poeira que sobe dos pés de quem desliza
+  slideDust(x, y, z, vx, vz) {
+    this.dust.add({
+      x: x + (Math.random() - 0.5) * 0.35, y: y + 0.06, z: z + (Math.random() - 0.5) * 0.35,
+      vx: vx * 0.25 + (Math.random() - 0.5) * 1.2, vy: 0.4 + Math.random() * 0.7, vz: vz * 0.25 + (Math.random() - 0.5) * 1.2,
+      life: 0.45 + Math.random() * 0.4, s0: 0.22, s1: 0.8 + Math.random() * 0.4, a0: 0.55, color: [0.95, 0.88, 0.74], g: 0.6, drag: 2.5,
+    });
+  }
+
   blood(p, dir) {
     for (let i = 0; i < 12; i++) {
       this.dust.add({

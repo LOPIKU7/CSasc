@@ -25,7 +25,7 @@ Enquanto não tem ninguém no outro time você fica no **aquecimento** (dinheiro
 |---|---|
 | W A S D | mover |
 | Espaço | pular |
-| C ou Ctrl | agachar |
+| C ou Ctrl | agachar; correndo para a frente, desliza (pular corta o deslize) |
 | Shift | andar em silêncio (sem barulho de passos) |
 | Botão esquerdo | atirar / plantar (segurar) / lançar granada |
 | Botão direito | luneta (snipers) / segurar: olho na mira (outras armas) / facada forte / granada curta |

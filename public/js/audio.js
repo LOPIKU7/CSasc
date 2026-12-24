@@ -265,6 +265,15 @@ export class AudioEngine {
     this.tone(d, t, 0.06, { f0: 110, f1: 55, peak: 0.45 });
   }
 
+  slide(pos, vol = 0.6) {
+    if (!this.ok) return;
+    const t = this.ctx.currentTime;
+    const d = this.dest(pos, vol, 0.05);
+    this.noise(d, t, 0.62, { type: 'bandpass', f0: 1500, f1: 420, q: 0.6, a: 0.05, peak: 0.9 });
+    this.noise(d, t, 0.5, { type: 'highpass', f0: 3800, q: 0.5, a: 0.04, peak: 0.16 });
+    this.noise(d, t, 0.14, { type: 'lowpass', f0: 600, f1: 140, q: 0.8, peak: 0.8 });
+  }
+
   land(pos, vol = 0.7) {
     if (!this.ok) return;
     const t = this.ctx.currentTime;

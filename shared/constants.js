@@ -70,4 +70,5 @@ export const PF = {
   SCOPED: 32,
   RELOAD: 64,
   BOMB: 128,    // está com a bomba
+  SLIDE: 256,   // deslizando
 };

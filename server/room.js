@@ -173,7 +173,7 @@ export class Room {
       id: nextId++, name, ws, role: 'spec', team: null, lastTeam: -1e9,
       alive: false, hp: 100, armor: 0, helmet: false, kit: false, money: RULES.startMoney,
       kills: 0, deaths: 0, ping: 0,
-      x: 0, y: 0, z: 0, yaw: 0, pitch: 0, crouch: 0, onGround: true, vx: 0, vy: 0, vz: 0, scoped: 0,
+      x: 0, y: 0, z: 0, yaw: 0, pitch: 0, crouch: 0, onGround: true, slide: false, vx: 0, vy: 0, vz: 0, scoped: 0,
       inv: emptyInventory(), cur: 'knife',
       tp: 0, lastFire: 0, lastThrow: 0, reloading: false, reloadEnd: 0, reloadNext: 0, drawEnd: 0,
       planting: null, defusing: null, hist: [], stT: 0, respawnAt: 0, rejects: 0,
@@ -504,6 +504,7 @@ export class Room {
       if (p.scoped) f |= PF.SCOPED;
       if (p.reloading) f |= PF.RELOAD;
       if (p.alive && p.inv.bomb) f |= PF.BOMB;
+      if (p.alive && p.onGround && p.slide) f |= PF.SLIDE;
       const w = weaponOfSlot(p, p.cur);
       players.push([p.id, r3(p.x), r3(p.y), r3(p.z), r3(p.yaw), r3(p.pitch), r2(p.crouch), f, w ? w.id : 'knife', Math.round(p.stT * 10) / 10]);
     }
@@ -554,6 +555,7 @@ export class Room {
     if (finite(m.pitch)) c.pitch = clamp(m.pitch, -1.56, 1.56);
     if (finite(m.c)) c.crouch = clamp(m.c, 0, 1);
     c.onGround = !!m.g;
+    c.slide = m.sl === 1 && c.crouch > 0;
     if (Array.isArray(m.v) && m.v.length === 3 && m.v.every(finite)) {
       c.vx = clamp(m.v[0], -30, 30); c.vy = clamp(m.v[1], -40, 30); c.vz = clamp(m.v[2], -30, 30);
     }

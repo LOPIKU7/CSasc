@@ -284,7 +284,7 @@ export class PlayerModel {
     this.stride = 0;
     this.fwd = 0; this.lat = 0;
     this.legYaw = 0; this.footYaw = null; this.turning = false;
-    this.airAmt = 0; this.bent = 0; this.pitch = 0;
+    this.airAmt = 0; this.bent = 0; this.pitch = 0; this.slide = 0;
     this.squash = new Spring(240, 0.75);
     this.recoil = new Spring(420, 0.6);
     this.wasGround = true; this.vy = 0;
@@ -336,7 +336,7 @@ export class PlayerModel {
     return out.copy(this.gun.userData.muzzle).applyMatrix4(this.gun.matrixWorld);
   }
 
-  // s: { x,y,z,yaw,pitch,crouch,speed,ground,alive,planting,defusing,reloading, vx?,vz? }
+  // s: { x,y,z,yaw,pitch,crouch,slide,speed,ground,alive,planting,defusing,reloading, vx?,vz? }
   update(dt, s, now) {
     const root = this.root;
     root.position.set(s.x, s.y, s.z);
@@ -348,6 +348,7 @@ export class PlayerModel {
       this.deadT = Math.min(1, this.deadT + dt * 1.55);
       const t = this.deadT, buckle = span(t, 0, 0.45), drop = t * t * (2.2 - 1.2 * t);
       // joelhos cedem, depois o corpo tomba
+      this.hips.position.z = damp(this.hips.position.z, 0, 8, dt);
       this.hips.position.y = 0.86 - 0.3 * buckle * (1 - drop) - 0.02 * drop;
       root.rotation.x = drop * Math.PI * 0.5;
       root.rotation.z = Math.sin(t * Math.PI) * 0.16 * this.fall;
@@ -364,7 +365,7 @@ export class PlayerModel {
       this.last = null;
       return;
     }
-    if (this.dead) { this.dead = false; this.neck.rotation.z = 0; this.footYaw = null; }
+    if (this.dead) { this.dead = false; this.slide = 0; this.neck.rotation.z = 0; this.footYaw = null; }
     root.rotation.x = 0;
     root.rotation.z = 0;
 
@@ -390,6 +391,8 @@ export class PlayerModel {
     const busy = s.planting || s.defusing;
     this.bent = damp(this.bent, busy ? 1 : s.crouch, 22, dt);
     const bent = clamp(this.bent - dip * 1.7, 0, 1);
+    this.slide = damp(this.slide, s.slide && !busy ? 1 : 0, s.slide ? 18 : 11, dt);
+    const sl = this.slide;
 
     // as pernas apontam para onde ele anda; de costas, a passada inverte
     let dirYaw = 0, sense = 1;
@@ -410,8 +413,11 @@ export class PlayerModel {
 
     this.stride = damp(this.stride, Math.max(run, this.turning ? 0.28 : 0), 10, dt);
     if (s.ground) this.phase += (spd * 2.55 * sense + (this.turning ? 9 : 0)) * dt;
-    const amt = this.stride * (1 - this.airAmt), reach = 0.72 * amt * (1 - bent * 0.55);
+    const amt = this.stride * (1 - this.airAmt) * (1 - sl), reach = 0.72 * amt * (1 - bent * 0.55);
     this.hips.position.y = 0.86 - 0.43 * bent - 0.045 * amt * (1 - bent) + Math.abs(Math.sin(this.phase)) * 0.05 * amt;
+    // deslizando: senta, um pé estendido na frente e o outro dobrado; a cabeça fica onde a do agachado está
+    this.hips.position.y += (0.33 - this.hips.position.y) * sl;
+    this.hips.position.z = -0.27 * sl;
     this.hips.rotation.z = Math.sin(this.phase) * 0.045 * amt;
     const pose = [[0.16, -0.24], [-0.1, -0.12]]; // base parada, um pé à frente
     for (let i = 0; i < 2; i++) {
@@ -420,10 +426,14 @@ export class PlayerModel {
       leg.hip.rotation.x = 1.25 * bent + Math.sin(ph) * reach + lift * 0.28 * amt + pose[i][0] * still * (1 - bent * 0.5) + this.airAmt * (i ? 0.25 : 0.75);
       leg.knee.rotation.x = -2.0 * bent - (0.16 + lift * 1.25) * amt * (1 - bent * 0.6) + pose[i][1] * still * (1 - bent) - this.airAmt * (i ? 0.6 : 1.15);
       leg.hip.rotation.z = leg.side * (0.05 + 0.1 * bent) * (1 - amt * 0.6);
+      if (sl > 0.001) {
+        leg.hip.rotation.x += ((i ? 1.72 : 1.38) - leg.hip.rotation.x) * sl;
+        leg.knee.rotation.x += ((i ? -1.5 : -0.14) - leg.knee.rotation.x) * sl;
+      }
     }
 
     const breath = Math.sin(now * 0.0019 + this.fall) * 0.012;
-    const lean = -0.3 * bent - clamp(this.fwd * 0.021, -0.07, 0.13);
+    const lean = (-0.3 * bent - clamp(this.fwd * 0.021, -0.07, 0.13)) * (1 - sl) + 0.18 * sl;
     this.torso.rotation.x = lean + breath;
     this.torso.rotation.y = -off + Math.sin(this.phase) * 0.07 * amt;
     this.torso.rotation.z = -clamp(this.lat * 0.018, -0.1, 0.1) - this.hips.rotation.z;
@@ -657,7 +667,7 @@ export class ViewModel {
 
     const run = Math.min(1, o.speed / 5.5);
     this.air = damp(this.air, o.ground ? 0 : 1, 10, dt);
-    this.bobAmt = damp(this.bobAmt, o.ground ? run : run * 0.12, 9, dt);
+    this.bobAmt = damp(this.bobAmt, (o.ground ? run : run * 0.12) * (1 - o.slide), 9, dt);
     this.bobT += dt * (1.2 + o.speed * 1.62);
     const w = this.bobAmt, bobX = Math.sin(this.bobT) * 0.0105 * w, bobY = (Math.cos(this.bobT * 2) - 1) * 0.0046 * w;
     this.idle += dt;
@@ -695,6 +705,13 @@ export class ViewModel {
     const r = this.root;
     r.position.set((bobX + mx + sYaw * 0.13) * q, (bobY + my + br - sPit * 0.1) * q - up * 0.24 - rl * 0.028, back * (1 - am * 0.45) + mz * q + up * 0.05);
     r.rotation.set((sPit + rise + br2 - my * 0.7) * q - up * 0.85 + rl * 0.16, (sYaw - mx * 0.6) * q + up * 0.3 + rl * 0.1, (twist + mx * 2.4 - sYaw * 0.5 + bobX * 0.9) * (1 - am * 0.75) - up * 0.35 - rl * 0.36);
+
+    if (o.slide > 0.001) { // deitada para o lado, como quem se apoia no deslize
+      const k = o.slide * (1 - am);
+      r.position.x -= 0.02 * k;
+      r.position.y -= 0.012 * k;
+      r.rotation.z += 0.3 * k;
+    }
 
     this.animateReload(rl);
     this.animateSlide(dt);
