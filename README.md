@@ -27,7 +27,7 @@ Enquanto espera o oponente você fica no **aquecimento** (dinheiro infinito, com
 | C ou Ctrl | agachar |
 | Shift | andar em silêncio (sem barulho de passos) |
 | Botão esquerdo | atirar / plantar (segurar) / lançar granada |
-| Botão direito | mira (snipers) / facada forte / granada curta |
+| Botão direito | luneta (snipers) / segurar: olho na mira (outras armas) / facada forte / granada curta |
 | R | recarregar |
 | 1 / 2 / 3 / 4 / 5 | primária / pistola / faca / granadas / bomba |
 | Q, roda do mouse | trocar de arma |

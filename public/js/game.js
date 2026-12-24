@@ -206,7 +206,7 @@ export class Game {
   freshWeaponState() {
     return {
       nextFire: 0, drawEnd: 0, reloading: false, reloadEnd: 0, reloadNext: 0, spray: 0, shots: 0,
-      punchP: 0, punchY: 0, kickP: 0, kickY: 0, scoped: 0, lastZoom: 1, lastShot: 0, rescopeAt: 0, autoReloadAt: 0,
+      punchP: 0, punchY: 0, kickP: 0, kickY: 0, scoped: 0, ads: false, lastZoom: 1, lastShot: 0, rescopeAt: 0, autoReloadAt: 0,
       primed: null, afterThrowAt: 0, planting: null, defusing: null,
     };
   }
@@ -810,6 +810,7 @@ export class Game {
     sp += w.moveSpread * clamp((speed - 0.6) / Math.max(1, w.speed * 0.85), 0, 1);
     if (!b.onGround) sp += w.airSpread;
     sp += ws.spray;
+    if (ws.ads && w.ads) sp *= w.ads.spread;
     if (b.crouching && b.onGround) sp *= w.crouchMul || 1;
     return sp;
   }
@@ -1063,6 +1064,7 @@ export class Game {
       this.effects.update(dt, now);
       const b = this.body, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
       this.vm.update(dt, now, {
+        aim: this.alive && this.ws.ads,
         speed: this.alive ? Math.hypot(b.vx, b.vz) : 0, ground: b.onGround, dx: this.turnX, dy: this.turnY,
         fwd: -b.vx * sy - b.vz * cy, lat: b.vx * cy - b.vz * sy, vy: b.vy, crouch: b.crouchFrac,
       });
@@ -1082,7 +1084,7 @@ export class Game {
       let sens = this.settings.sens * 0.000384;
       const w = this.curWeapon();
       // acompanha o zoom que está na tela, inclusive durante a transição
-      if (this.alive && w.zoom && this.zoomVis > 1.001) sens *= lerp(1, this.settings.zoomSens, this.ws.scoped ? 1 : 0) / this.zoomVis;
+      if (this.alive && this.zoomVis > 1.001) sens *= (this.ws.scoped || this.ws.ads ? this.settings.zoomSens : 1) / this.zoomVis;
       this.turnX = inp.dx * sens;
       this.yaw = wrapAngle(this.yaw - this.turnX);
       const before = this.pitch;
@@ -1121,7 +1123,7 @@ export class Game {
     const side = (inp.isDown('KeyD') ? 1 : 0) - (inp.isDown('KeyA') ? 1 : 0);
     const crouch = inp.isDown('KeyC') || inp.isDown('ControlLeft') || inp.isDown('ControlRight');
     const walk = inp.isDown('ShiftLeft') || inp.isDown('ShiftRight');
-    const maxSpeed = weaponMoveSpeed(this.curWeapon().id, this.ws.scoped > 0);
+    const maxSpeed = weaponMoveSpeed(this.curWeapon().id, this.ws.scoped > 0 || this.ws.ads);
     this.accum += dt;
     let steps = 0;
     while (this.accum >= STEP && steps < 24) {
@@ -1196,6 +1198,8 @@ export class Game {
     const m0 = can && inp.mouseDown[0], m1 = can && inp.mouseDown[2];
     const p0 = can && inp.mousePressed[0], p1 = can && inp.mousePressed[2];
     if (can && inp.wasPressed('KeyR')) this.startReload(now);
+    // segurar o botão direito: olho na mira da arma (as de precisão usam a luneta)
+    ws.ads = !!w.ads && m1 && !ws.reloading && now >= ws.drawEnd;
     if (isGun(w)) {
       if (w.auto ? m0 : p0) this.shoot(now, w);
       if (p1 && w.zoom) this.toggleScope(now, w);
@@ -1478,7 +1482,7 @@ export class Game {
     }
     // FOV (zoom)
     const w = this.curWeapon();
-    const zoom = this.alive && ws.scoped && w.zoom ? w.zoom[ws.scoped - 1] : 1;
+    const zoom = this.alive && ws.scoped && w.zoom ? w.zoom[ws.scoped - 1] : this.alive && ws.ads && w.ads ? w.ads.zoom : 1;
     const base = this.settings.fov;
     this.zoomVis = Math.exp(damp(Math.log(this.zoomVis), Math.log(zoom), 24, dt));
     if (Math.abs(this.zoomVis - zoom) < 0.002) this.zoomVis = zoom;
@@ -1558,7 +1562,7 @@ export class Game {
 
     // mira
     const scoped = this.ws.scoped > 0 && !!w.zoom;
-    const showCh = this.role === 'player' && this.alive && !scoped && w.type !== 'sniper';
+    const showCh = this.role === 'player' && this.alive && !scoped && this.vm.aim < 0.5;
     let gap = this.settings.chGap;
     if (showCh && isGun(w)) {
       const sp = this.currentSpread(w);

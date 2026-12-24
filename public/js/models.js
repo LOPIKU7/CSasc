@@ -539,6 +539,7 @@ export class ViewModel {
     this.throwT = 1;
     this.bobT = 0; this.bobAmt = 0;
     this.slideT = 1;
+    this.aim = 0; // 0 = arma ao lado, 1 = olho na mira
     this.air = 0; this.idle = 0;
     // molas: atraso da mira, inércia do corpo, recuo
     this.swayYaw = new Spring(130, 0.62); this.swayPitch = new Spring(130, 0.62);
@@ -583,6 +584,8 @@ export class ViewModel {
     const o = VM_OFFSET[this.kind] || VM_OFFSET.pistol;
     this.holder.position.set(o[0], o[1], o[2]);
     this.holder.rotation.set(o[3], o[4], 0);
+    this.home = o;
+    this.aim = 0;
     this.drawT = 0; this.drawDur = Math.max(0.2, drawDur);
     this.reloading = false; this.reloadT = 0; this.reloadAmt = 0;
     this.swingT = 1; this.primeT = 0; this.primed = false; this.throwT = 1; this.slideT = 1;
@@ -598,7 +601,7 @@ export class ViewModel {
     this.slideT = 0;
     this.flash.visible = true;
     this.flash.material.rotation = Math.random() * Math.PI;
-    this.flash.scale.setScalar(heavy ? 0.34 : 0.2 + Math.random() * 0.06);
+    this.flash.scale.setScalar((heavy ? 0.34 : 0.2 + Math.random() * 0.06) * (1 - this.aim * 0.5));
     this.flashUntil = now + 45;
   }
 
@@ -610,7 +613,7 @@ export class ViewModel {
   landed(v) { this.moveY.v -= Math.min(1, v / 9) * 0.62; }
   jumped() { this.moveY.v -= 0.2; }
 
-  // o: { speed, ground, dx, dy (radianos girados no quadro), fwd, lat, vy (m/s), crouch }
+  // o: { aim, speed, ground, dx, dy (radianos girados no quadro), fwd, lat, vy (m/s), crouch }
   update(dt, now, o) {
     if (this.flash.visible && now > this.flashUntil) this.flash.visible = false;
     this.root.visible = this.visible;
@@ -640,10 +643,26 @@ export class ViewModel {
     if (this.throwT < 1) this.throwT = Math.min(1, this.throwT + dt / 0.45);
     this.primeT = damp(this.primeT, this.primed ? 1 : 0, 12, dt);
 
+    // mirando: a linha de mira da arma vai para o centro exato da tela e o balanço quase some,
+    // para a ponta da mira continuar mostrando onde a bala vai
+    const sight = this.gun.userData.sight, home = this.home;
+    this.aim = damp(this.aim, o.aim && sight ? 1 : 0, 17, dt);
+    if (this.aim < 0.001) this.aim = 0; else if (this.aim > 0.999) this.aim = 1;
+    const am = smooth(this.aim), q = 1 - am * 0.94;
+    if (sight) {
+      this.holder.position.set(home[0] * (1 - am), home[1] + (-sight[0] - home[1]) * am, home[2] + (-sight[1] - home[2]) * am);
+      this.holder.rotation.set(home[3] * (1 - am), home[4] * (1 - am), 0);
+    }
+    const fov = 62 + ((sight && sight[2]) || 38) * am - 62 * am; // a arma chega perto do olho
+    if (Math.abs(this.camera.fov - fov) > 0.01) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+
     const e = 1 - this.drawT, draw = 1 - e * e * e, up = 1 - draw, rl = this.reloadAmt;
     const r = this.root;
-    r.position.set(bobX + mx + sYaw * 0.13, bobY + my + br - up * 0.24 - rl * 0.028 - sPit * 0.1, back + mz + up * 0.05);
-    r.rotation.set(sPit + rise - up * 0.85 + rl * 0.16 + br2 - my * 0.7, sYaw + up * 0.3 - mx * 0.6 + rl * 0.1, twist + mx * 2.4 - sYaw * 0.5 + bobX * 0.9 - up * 0.35 - rl * 0.36);
+    r.position.set((bobX + mx + sYaw * 0.13) * q, (bobY + my + br - sPit * 0.1) * q - up * 0.24 - rl * 0.028, back * (1 - am * 0.45) + mz * q + up * 0.05);
+    r.rotation.set((sPit + rise + br2 - my * 0.7) * q - up * 0.85 + rl * 0.16, (sYaw - mx * 0.6) * q + up * 0.3 + rl * 0.1, (twist + mx * 2.4 - sYaw * 0.5 + bobX * 0.9) * (1 - am * 0.75) - up * 0.35 - rl * 0.36);
 
     this.animateReload(rl);
     this.animateSlide(dt);

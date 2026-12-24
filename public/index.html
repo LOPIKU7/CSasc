@@ -99,7 +99,14 @@
         <input id="chat-input" maxlength="120" autocomplete="off" placeholder="Mensagem (Enter envia, Esc cancela)">
       </div>
 
-      <div id="scope"><div class="lens"></div></div>
+      <div id="scope"><div class="lens"></div>
+        <svg class="reticle" viewBox="-100 -100 200 200" aria-hidden="true">
+          <g class="halo"><path d="M-100 0H-3M3 0H100M0 -100V-3M0 3V100"/></g>
+          <path class="post" d="M-100 0H-36M36 0H100M0 36V100M0 -100V-60"/>
+          <path class="fine" d="M-36 0H-3M3 0H36M0 -60V-3M0 3V36"/>
+          <path class="mil" d="M-30 -1.6V1.6M-24 -1.6V1.6M-18 -1.6V1.6M-12 -1.6V1.6M12 -1.6V1.6M18 -1.6V1.6M24 -1.6V1.6M30 -1.6V1.6M-1.6 12H1.6M-1.6 18H1.6M-1.6 24H1.6M-1.6 30H1.6M-1.6 -12H1.6M-1.6 -18H1.6M-1.6 -24H1.6M-1.6 -30H1.6"/>
+          <path class="center" d="M-2.2 0H2.2M0 -2.2V2.2"/>
+        </svg></div>
       <div id="flash"></div>
       <div id="smoke-overlay"></div>
       <div id="dmg-vignette"></div>
@@ -183,7 +190,7 @@
         <div><kbd>C</kbd> / <kbd>Ctrl</kbd> agachar</div>
         <div><kbd>Shift</kbd> andar em silêncio</div>
         <div><kbd>Botão esq.</kbd> atirar</div>
-        <div><kbd>Botão dir.</kbd> mira / golpe forte / arremesso curto</div>
+        <div><kbd>Botão dir.</kbd> luneta (sniper) / segurar: mirar pela arma / golpe forte / arremesso curto</div>
         <div><kbd>R</kbd> recarregar</div>
         <div><kbd>1</kbd> primária · <kbd>2</kbd> pistola · <kbd>3</kbd> faca</div>
         <div><kbd>4</kbd> granadas · <kbd>5</kbd> bomba</div>

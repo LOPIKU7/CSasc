@@ -1,5 +1,6 @@
 // Armas e equipamentos (nomes e números originais deste jogo).
 // Ângulos em radianos, distâncias em metros, tempos em segundos.
+// ads = mirar pela mira da arma (segurar botão direito): zoom e quanto o tiro abre em relação ao normal.
 
 export const WEAPONS = {
   knife: {
@@ -10,7 +11,7 @@ export const WEAPONS = {
   vespa: {
     id: 'vespa', name: 'Vespa P9', slot: 'secondary', type: 'pistol', price: 200,
     dmg: 27, armorPen: 0.5, rate: 0.14, auto: false, mag: 15, reserve: 60, reload: 2.1,
-    speed: 6.0, falloff: 0.84,
+    ads: { zoom: 1.2, spread: 0.65 }, scopedSpeedMul: 0.8, speed: 6.0, falloff: 0.84,
     spread: 0.005, moveSpread: 0.028, airSpread: 0.12, crouchMul: 0.8,
     recoil: 0.018, recoilH: 0.006, recoilGrow: 0.1, recoilRecover: 7,
     sprayGrow: 0.012, sprayMax: 0.045, sprayRecover: 0.15,
@@ -19,7 +20,7 @@ export const WEAPONS = {
   cascavel: {
     id: 'cascavel', name: 'Cascavel .50', slot: 'secondary', type: 'pistol', price: 700,
     dmg: 52, armorPen: 0.93, rate: 0.27, auto: false, mag: 7, reserve: 35, reload: 2.3,
-    speed: 5.9, falloff: 0.88,
+    ads: { zoom: 1.25, spread: 0.65 }, scopedSpeedMul: 0.8, speed: 5.9, falloff: 0.88,
     spread: 0.004, moveSpread: 0.06, airSpread: 0.18, crouchMul: 0.8,
     recoil: 0.05, recoilH: 0.012, recoilGrow: 0.05, recoilRecover: 6,
     sprayGrow: 0.03, sprayMax: 0.07, sprayRecover: 0.15,
@@ -28,7 +29,7 @@ export const WEAPONS = {
   marimbondo: {
     id: 'marimbondo', name: 'Marimbondo SMG', slot: 'primary', type: 'smg', price: 1300,
     dmg: 25, armorPen: 0.6, rate: 0.075, auto: true, mag: 30, reserve: 120, reload: 2.4,
-    speed: 5.9, falloff: 0.78,
+    ads: { zoom: 1.25, spread: 0.65 }, scopedSpeedMul: 0.8, speed: 5.9, falloff: 0.78,
     spread: 0.009, moveSpread: 0.018, airSpread: 0.12, crouchMul: 0.85,
     recoil: 0.009, recoilH: 0.006, recoilGrow: 0.06, recoilRecover: 7,
     sprayGrow: 0.004, sprayMax: 0.04, sprayRecover: 0.2,
@@ -38,7 +39,7 @@ export const WEAPONS = {
     id: 'trovao', name: 'Trovão 12', slot: 'primary', type: 'shotgun', price: 1800,
     dmg: 19, pellets: 9, armorPen: 0.75, rate: 0.85, auto: false, mag: 7, reserve: 28,
     reloadType: 'shell', reloadStart: 0.35, shellTime: 0.5, reload: 3.8,
-    speed: 5.6, falloff: 0.55,
+    ads: { zoom: 1.2, spread: 0.8 }, scopedSpeedMul: 0.8, speed: 5.6, falloff: 0.55,
     spread: 0.06, moveSpread: 0.02, airSpread: 0.06, crouchMul: 0.9,
     recoil: 0.07, recoilH: 0.01, recoilGrow: 0, recoilRecover: 5,
     sprayGrow: 0, sprayMax: 0, sprayRecover: 1,
@@ -47,7 +48,7 @@ export const WEAPONS = {
   onca: {
     id: 'onca', name: 'Onça AR-7', slot: 'primary', type: 'rifle', price: 2700,
     dmg: 36, armorPen: 0.78, rate: 0.1, auto: true, mag: 30, reserve: 90, reload: 2.5,
-    speed: 5.45, falloff: 0.92,
+    ads: { zoom: 1.4, spread: 0.6 }, scopedSpeedMul: 0.8, speed: 5.45, falloff: 0.92,
     spread: 0.0035, moveSpread: 0.085, airSpread: 0.2, crouchMul: 0.75,
     recoil: 0.017, recoilH: 0.007, recoilGrow: 0.12, recoilRecover: 5,
     sprayGrow: 0.005, sprayMax: 0.05, sprayRecover: 0.18,
@@ -56,7 +57,7 @@ export const WEAPONS = {
   gaviao: {
     id: 'gaviao', name: 'Gavião K4', slot: 'primary', type: 'rifle', price: 3000,
     dmg: 31, armorPen: 0.72, rate: 0.09, auto: true, mag: 30, reserve: 90, reload: 2.6,
-    speed: 5.55, falloff: 0.95,
+    ads: { zoom: 1.5, spread: 0.6 }, scopedSpeedMul: 0.8, speed: 5.55, falloff: 0.95,
     spread: 0.0028, moveSpread: 0.075, airSpread: 0.18, crouchMul: 0.75,
     recoil: 0.013, recoilH: 0.005, recoilGrow: 0.1, recoilRecover: 5.5,
     sprayGrow: 0.004, sprayMax: 0.04, sprayRecover: 0.2,
