@@ -102,7 +102,7 @@ export function cellAt(cx, cz) {
   return GRID[cz][cx];
 }
 
-function wallMat(cx) {
+export function wallMat(cx) {
   if (cx <= 12) return 'wallA';
   if (cx >= 23) return 'wallB';
   return 'wallM';

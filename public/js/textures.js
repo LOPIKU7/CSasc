@@ -78,9 +78,45 @@ function crack(ctx, x, y, len, r, color = 'rgba(40,30,20,0.35)') {
 }
 
 const shade = (hex, k) => {
-  const c = new THREE.Color(hex);
-  return `rgb(${Math.min(255, c.r * 255 * k) | 0},${Math.min(255, c.g * 255 * k) | 0},${Math.min(255, c.b * 255 * k) | 0})`;
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${[n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.min(255, v * k) | 0).join(',')})`;
 };
+
+function roundRect(x, px, py, w, h, r) {
+  x.beginPath();
+  x.moveTo(px + r, py);
+  x.arcTo(px + w, py, px + w, py + h, r);
+  x.arcTo(px + w, py + h, px, py + h, r);
+  x.arcTo(px, py + h, px, py, r);
+  x.arcTo(px, py, px + w, py, r);
+  x.closePath();
+}
+
+// pedra arredondada: luz em cima, sombra embaixo
+function pebble(x, px, py, w, h, r, color, light = 0.22, dark = 0.24) {
+  roundRect(x, px, py, w, h, r);
+  x.fillStyle = color;
+  x.fill();
+  const g = x.createLinearGradient(0, py, 0, py + h);
+  g.addColorStop(0, `rgba(255,246,224,${light})`);
+  g.addColorStop(0.35, 'rgba(255,246,224,0)');
+  g.addColorStop(0.7, 'rgba(50,34,18,0)');
+  g.addColorStop(1, `rgba(50,34,18,${dark})`);
+  x.fillStyle = g;
+  x.fill();
+}
+
+// mancha irregular (contorno ondulado)
+function blob(x, cx, cy, rx, ry, r) {
+  const n = 14, pts = [];
+  for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, k = 0.72 + r() * 0.42; pts.push([cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k]); }
+  x.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const p = pts[i % n], q = pts[(i + 1) % n], mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+    if (i === 0) x.moveTo(mx, my); else x.quadraticCurveTo(p[0], p[1], mx, my);
+  }
+  x.closePath();
+}
 
 function sand() {
   const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(11);
@@ -103,187 +139,211 @@ function sand() {
 }
 
 function sandstone() {
-  const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(23);
-  x.fillStyle = '#8b7352';
+  const S = 1024, c = canvas(S), x = c.getContext('2d'), r = rng(23);
+  x.fillStyle = '#b08d5e';
   x.fillRect(0, 0, S, S);
-  const rowH = 64;
+  const rowH = 128;
   for (let row = 0; row < S / rowH; row++) {
-    let pos = r() * 120;
+    let pos = r() * 240;
     const start = pos;
     while (pos < start + S) {
-      const w = 90 + r() * 90;
-      const end = Math.min(pos + w, start + S);
-      const base = 0.88 + r() * 0.2;
-      const col = shade('#d4b788', base);
-      const y = row * rowH;
-      for (const ox of [0, -S]) {
-        const bx = pos + ox;
-        x.fillStyle = col;
-        x.fillRect(bx + 2, y + 2, end - pos - 4, rowH - 4);
-        // sombreado da pedra
-        const g = x.createLinearGradient(0, y, 0, y + rowH);
-        g.addColorStop(0, 'rgba(255,245,220,0.18)');
-        g.addColorStop(1, 'rgba(60,40,20,0.18)');
-        x.fillStyle = g;
-        x.fillRect(bx + 2, y + 2, end - pos - 4, rowH - 4);
-      }
+      let end = pos + 150 + r() * 170;
+      if (end > start + S - 110) end = start + S;
+      const col = shade(['#dcbf8c', '#d6b57f', '#e2c898', '#cfae7a'][Math.floor(r() * 4)], 0.95 + r() * 0.09);
+      for (const ox of [0, -S]) pebble(x, pos + ox + 4, row * rowH + 4, end - pos - 8, rowH - 8, 26, col, 0.25, 0.2);
       pos = end;
     }
   }
-  blotches(x, S, S, 25, '120,90,55', 20, 80, 0.06, 0.18, r);
-  for (let i = 0; i < 14; i++) crack(x, r() * S, r() * S, 6 + r() * 10, r);
-  speckles(x, S, S, 500, ['#a88b60', '#e6cfa3', '#7a6040'], 1, 2.5, r);
-  grain(x, S, S, 22, r);
+  blotches(x, S, S, 34, '130,95,55', 40, 170, 0.05, 0.14, r);
+  blotches(x, S, S, 20, '255,240,210', 40, 140, 0.05, 0.12, r);
+  for (let i = 0; i < 12; i++) crack(x, r() * S, r() * S, 8 + r() * 12, r);
+  speckles(x, S, S, 1100, ['#b8996a', '#f0dcb4', '#9a7c50'], 1, 2.5, r);
+  grain(x, S, S, 14, r);
   return c;
 }
 
 function brick() {
-  const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(37);
-  x.fillStyle = '#9d907d';
+  const S = 1024, c = canvas(S), x = c.getContext('2d'), r = rng(37);
+  x.fillStyle = '#c9b79c';
   x.fillRect(0, 0, S, S);
-  const bw = 64, bh = 24;
-  for (let row = 0; row < S / bh + 1; row++) {
-    const off = row % 2 ? bw / 2 : 0;
+  const bw = 128, bh = 64;
+  for (let row = 0; row < S / bh; row++) {
+    const off = row % 2 ? bw / 2 : 0, ks = [];
+    for (let col = 0; col < S / bw; col++) ks.push([['#b8603f', '#c97250', '#a9543a', '#bf6a49', '#d08560'][Math.floor(r() * 5)], 0.92 + r() * 0.14]);
     for (let col = -1; col < S / bw + 1; col++) {
-      const bx = col * bw + off, by = row * bh;
-      const k = 0.75 + r() * 0.35;
-      const hue = r();
-      const baseHex = hue < 0.15 ? '#7b3f2a' : hue < 0.3 ? '#a5583a' : '#93492f';
-      x.fillStyle = shade(baseHex, k);
-      x.fillRect(bx + 2, by + 2, bw - 4, bh - 4);
-      x.fillStyle = 'rgba(255,220,190,0.08)';
-      x.fillRect(bx + 2, by + 2, bw - 4, 3);
+      const [hex, k] = ks[(col + ks.length) % ks.length];
+      pebble(x, col * bw + off + 4, row * bh + 4, bw - 8, bh - 8, 13, shade(hex, k), 0.2, 0.22);
     }
   }
-  blotches(x, S, S, 20, '60,40,30', 30, 90, 0.08, 0.2, r);
-  blotches(x, S, S, 10, '220,210,190', 20, 60, 0.05, 0.12, r);
-  speckles(x, S, S, 400, ['#5b2e1e', '#c27a55', '#3e2418'], 1, 2.5, r);
-  grain(x, S, S, 24, r);
-  return c;
-}
-
-function plaster() {
-  const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(51);
-  x.fillStyle = '#d6c9b1';
-  x.fillRect(0, 0, S, S);
-  blotches(x, S, S, 40, '170,150,120', 30, 120, 0.08, 0.22, r);
-  blotches(x, S, S, 20, '245,238,222', 20, 90, 0.1, 0.25, r);
-  // reboco caído mostrando tijolo
-  for (let i = 0; i < 4; i++) {
-    const px = r() * S, py = r() * S, w = 40 + r() * 70, h = 24 + r() * 40;
-    wrapDraw(S, S, px, py, Math.max(w, h), (cx, cy) => {
-      x.fillStyle = '#9b5a3c';
-      x.fillRect(cx, cy, w, h);
-      x.strokeStyle = 'rgba(60,35,20,0.6)';
-      x.lineWidth = 2;
-      for (let yy = cy + 10; yy < cy + h; yy += 10) { x.beginPath(); x.moveTo(cx, yy); x.lineTo(cx + w, yy); x.stroke(); }
-      x.strokeStyle = 'rgba(80,60,40,0.5)';
-      x.strokeRect(cx, cy, w, h);
-    });
-  }
-  for (let i = 0; i < 18; i++) crack(x, r() * S, r() * S, 5 + r() * 12, r, 'rgba(90,70,50,0.35)');
+  blotches(x, S, S, 26, '80,45,30', 50, 170, 0.05, 0.14, r);
+  blotches(x, S, S, 16, '245,225,195', 40, 130, 0.05, 0.14, r);
+  speckles(x, S, S, 900, ['#7d3f2a', '#dda07c', '#5e3222'], 1, 2.5, r);
   grain(x, S, S, 16, r);
   return c;
 }
 
-function concrete() {
-  const S = 256, c = canvas(S), x = c.getContext('2d'), r = rng(67);
-  x.fillStyle = '#8f8b83';
+function plaster() {
+  const S = 1024, c = canvas(S), x = c.getContext('2d'), r = rng(51);
+  x.fillStyle = '#e6d8bd';
   x.fillRect(0, 0, S, S);
-  blotches(x, S, S, 30, '60,58,55', 10, 50, 0.08, 0.2, r);
-  blotches(x, S, S, 20, '200,196,186', 10, 40, 0.06, 0.15, r);
-  x.fillStyle = 'rgba(40,38,35,0.25)';
-  for (let y = 0; y < S; y += 64) x.fillRect(0, y, S, 2);
-  speckles(x, S, S, 300, ['#5a5751', '#b9b4aa', '#3d3b37'], 1, 2.5, r);
-  grain(x, S, S, 28, r);
+  blotches(x, S, S, 46, '196,168,128', 60, 240, 0.06, 0.18, r);
+  blotches(x, S, S, 26, '255,250,236', 50, 190, 0.1, 0.26, r);
+  // escorridos de chuva
+  for (let i = 0; i < 26; i++) {
+    const px = r() * S, py = r() * S, h = 90 + r() * 240, w = 6 + r() * 22, g = x.createLinearGradient(0, py, 0, py + h);
+    g.addColorStop(0, 'rgba(140,112,76,0.13)');
+    g.addColorStop(1, 'rgba(140,112,76,0)');
+    x.fillStyle = g;
+    for (const o of [0, -S]) x.fillRect(px, py + o, w, h);
+  }
+  // reboco caído em manchas irregulares, mostrando tijolo arredondado por baixo
+  for (const [px, py, w, h] of [[250, 800, 92, 58], [735, 700, 60, 74]]) {
+    const sd = r() * 1e6;
+    x.save();
+    blob(x, px, py, w + 9, h + 9, rng(sd));
+    x.fillStyle = 'rgba(120,92,60,0.55)';
+    x.fill();
+    blob(x, px, py, w, h, rng(sd));
+    x.clip();
+    x.fillStyle = '#c2a883';
+    x.fillRect(px - w * 1.3, py - h * 1.3, w * 2.6, h * 2.6);
+    for (let row = -5; row < 6; row++) for (let col = -4; col < 5; col++) pebble(x, px + col * 58 + (row % 2 ? 29 : 0), py + row * 28, 53, 23, 6, shade('#bd6b49', 0.88 + r() * 0.22), 0.16, 0.2);
+    x.restore();
+  }
+  for (let i = 0; i < 14; i++) crack(x, r() * S, r() * S, 6 + r() * 14, r, 'rgba(120,95,65,0.35)');
+  grain(x, S, S, 11, r);
+  return c;
+}
+
+function concrete() {
+  const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(67);
+  x.fillStyle = '#b3aa9a';
+  x.fillRect(0, 0, S, S);
+  blotches(x, S, S, 34, '110,100,86', 20, 110, 0.06, 0.16, r);
+  blotches(x, S, S, 24, '226,220,206', 20, 90, 0.06, 0.16, r);
+  for (let i = 0; i < 6; i++) crack(x, r() * S, r() * S, 8 + r() * 14, r, 'rgba(70,62,50,0.35)');
+  speckles(x, S, S, 420, ['#7d7566', '#d6cfbf'], 1, 2.5, r);
+  grain(x, S, S, 16, r);
   return c;
 }
 
 function tiles() {
-  const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(79);
-  x.fillStyle = '#6d6150';
+  const S = 1024, c = canvas(S), x = c.getContext('2d'), r = rng(79);
+  x.fillStyle = '#9c835d';
   x.fillRect(0, 0, S, S);
-  const t = 128;
-  for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 4; j++) {
-      const k = 0.85 + r() * 0.25;
-      const base = r() < 0.5 ? '#b49d7c' : '#a99070';
-      x.fillStyle = shade(base, k);
-      x.fillRect(i * t + 3, j * t + 3, t - 6, t - 6);
-      const g = x.createLinearGradient(i * t, j * t, i * t + t, j * t + t);
-      g.addColorStop(0, 'rgba(255,240,210,0.12)');
-      g.addColorStop(1, 'rgba(50,35,20,0.15)');
-      x.fillStyle = g;
-      x.fillRect(i * t + 3, j * t + 3, t - 6, t - 6);
+  blotches(x, S, S, 30, '120,95,62', 20, 80, 0.15, 0.3, r);
+  // paralelepípedos gastos, em fiadas desencontradas
+  const rowH = 128;
+  for (let row = 0; row < 8; row++) {
+    let pos = (row % 2) * 80 + r() * 30;
+    const start = pos;
+    while (pos < start + S) {
+      let end = pos + 130 + r() * 80;
+      if (end > start + S - 100) end = start + S;
+      const col = shade(['#cbb18a', '#c2a67e', '#d3bb95', '#b99d76'][Math.floor(r() * 4)], 0.93 + r() * 0.12);
+      for (const ox of [0, -S]) pebble(x, pos + ox + 6, row * rowH + 6, end - pos - 12, rowH - 12, 30, col, 0.16, 0.18);
+      pos = end;
     }
   }
-  blotches(x, S, S, 25, '90,70,45', 20, 70, 0.06, 0.16, r);
-  for (let i = 0; i < 8; i++) crack(x, r() * S, r() * S, 4 + r() * 8, r);
-  grain(x, S, S, 20, r);
+  blotches(x, S, S, 30, '110,82,50', 30, 130, 0.05, 0.14, r);
+  speckles(x, S, S, 700, ['#8d744f', '#e8d3ac'], 1, 3, r);
+  grain(x, S, S, 14, r);
   return c;
 }
 
 function stone() {
-  const S = 256, c = canvas(S), x = c.getContext('2d'), r = rng(91);
-  x.fillStyle = '#5d564b';
+  const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(91);
+  x.fillStyle = '#8d816c';
   x.fillRect(0, 0, S, S);
-  const rowH = 64;
   for (let row = 0; row < 4; row++) {
-    const off = row % 2 ? 64 : 0;
-    for (let col = -1; col < 3; col++) {
-      x.fillStyle = shade('#9a8f7c', 0.8 + r() * 0.3);
-      x.fillRect(col * 128 + off + 3, row * rowH + 3, 122, rowH - 6);
-    }
+    for (let col = -1; col < 3; col++) pebble(x, col * 256 + (row % 2 ? 128 : 0) + 4, row * 128 + 4, 248, 120, 24, shade('#c3b69b', 0.92 + ((row * 7 + ((col + 2) % 2) * 5) % 4) * 0.045), 0.18, 0.2);
   }
-  blotches(x, S, S, 20, '50,45,38', 10, 40, 0.08, 0.2, r);
-  grain(x, S, S, 26, r);
+  blotches(x, S, S, 24, '90,80,62', 20, 90, 0.06, 0.16, r);
+  grain(x, S, S, 16, r);
   return c;
 }
 
-function crate() {
-  const S = 256, c = canvas(S), x = c.getContext('2d'), r = rng(103);
-  x.fillStyle = '#a3743f';
+function planks() {
+  const S = 512, c = canvas(S), x = c.getContext('2d'), r = rng(103), n = 4;
+  x.fillStyle = '#4f3218';
   x.fillRect(0, 0, S, S);
-  // tábuas verticais
-  const planks = 5;
-  for (let i = 0; i < planks; i++) {
-    const px = (i * S) / planks;
-    x.fillStyle = shade('#a87842', 0.85 + r() * 0.25);
-    x.fillRect(px + 1, 0, S / planks - 2, S);
-    x.strokeStyle = 'rgba(70,40,15,0.35)';
-    for (let k = 0; k < 7; k++) {
-      x.lineWidth = 0.6 + r();
+  for (let i = 0; i < n; i++) {
+    const w = S / n, px = i * w;
+    x.save();
+    roundRect(x, px + 3, -20, w - 6, S + 40, 10);
+    x.fillStyle = shade(['#c08a4e', '#b67f45', '#c99459', '#ad763d'][i], 0.95 + r() * 0.08);
+    x.fill();
+    x.clip();
+    for (let k = 0; k < 13; k++) {
+      x.strokeStyle = `rgba(90,52,20,${0.12 + r() * 0.2})`;
+      x.lineWidth = 1 + r() * 2.2;
+      const gx = px + 6 + r() * (w - 12), a = 3 + r() * 8, f = 1 + Math.floor(r() * 2), ph = r() * 6;
       x.beginPath();
-      let gx = px + 4 + r() * (S / planks - 8);
-      x.moveTo(gx, 0);
-      for (let y = 0; y <= S; y += 16) { gx += (r() - 0.5) * 2.2; x.lineTo(gx, y); }
+      for (let y = 0; y <= S; y += 12) { const q = gx + Math.sin((y / S) * Math.PI * 2 * f + ph) * a; if (y) x.lineTo(q, y); else x.moveTo(q, y); }
       x.stroke();
     }
-    x.fillStyle = 'rgba(40,22,8,0.55)';
-    x.fillRect(px, 0, 2, S);
+    for (let k = 0; k < 2; k++) {
+      const kx = px + 20 + r() * (w - 40), ky = 30 + r() * (S - 60);
+      for (let q = 4; q > 0; q--) { x.strokeStyle = 'rgba(84,46,16,0.4)'; x.lineWidth = 1.5; x.beginPath(); x.ellipse(kx, ky, q * 3, q * 5, 0, 0, Math.PI * 2); x.stroke(); }
+    }
+    const g = x.createLinearGradient(px, 0, px + w, 0);
+    g.addColorStop(0, 'rgba(255,235,200,0.16)'); g.addColorStop(0.3, 'rgba(255,235,200,0)'); g.addColorStop(1, 'rgba(50,26,8,0.22)');
+    x.fillStyle = g;
+    x.fillRect(px, 0, w, S);
+    x.restore();
   }
-  // moldura + travessa diagonal
-  const fr = 24;
-  x.fillStyle = '#7a5229';
-  x.fillRect(0, 0, S, fr); x.fillRect(0, S - fr, S, fr); x.fillRect(0, 0, fr, S); x.fillRect(S - fr, 0, fr, S);
-  x.save();
-  x.translate(S / 2, S / 2);
-  x.rotate(-Math.PI / 4);
-  x.fillRect(-S * 0.7, -fr / 2, S * 1.4, fr);
-  x.restore();
-  x.strokeStyle = 'rgba(30,16,5,0.6)';
-  x.lineWidth = 2;
-  x.strokeRect(fr, fr, S - fr * 2, S - fr * 2);
-  x.strokeRect(1, 1, S - 2, S - 2);
-  x.fillStyle = '#3a2a1a';
-  for (const [px, py] of [[12, 12], [S - 12, 12], [12, S - 12], [S - 12, S - 12], [S / 2, 12], [S / 2, S - 12], [12, S / 2], [S - 12, S / 2]]) {
-    x.beginPath(); x.arc(px, py, 3, 0, Math.PI * 2); x.fill();
+  grain(x, S, S, 12, r);
+  return c;
+}
+
+function burlap() {
+  const S = 256, c = canvas(S), x = c.getContext('2d'), r = rng(131);
+  x.fillStyle = '#c9b48a';
+  x.fillRect(0, 0, S, S);
+  blotches(x, S, S, 18, '140,115,74', 20, 70, 0.08, 0.2, r);
+  for (let i = 0; i < S; i += 4) {
+    x.fillStyle = i % 8 ? 'rgba(95,75,42,0.16)' : 'rgba(255,244,214,0.14)';
+    x.fillRect(i, 0, 2, S);
+    x.fillRect(0, i, S, 2);
   }
-  x.fillStyle = 'rgba(20,20,20,0.55)';
-  x.font = 'bold 22px monospace';
-  x.textAlign = 'center';
-  x.fillText('FRÁGIL', S / 2, S / 2 + 60);
-  grain(x, S, S, 18, r);
+  grain(x, S, S, 16, r);
+  return c;
+}
+
+function clay() {
+  const S = 256, c = canvas(S), x = c.getContext('2d'), r = rng(149);
+  x.fillStyle = '#d2805a';
+  x.fillRect(0, 0, S, S);
+  blotches(x, S, S, 26, '120,60,38', 16, 70, 0.08, 0.22, r);
+  blotches(x, S, S, 18, '244,196,160', 12, 50, 0.08, 0.2, r);
+  speckles(x, S, S, 260, ['#8f4c33', '#eab394', '#6f7a4a'], 1, 3, r);
+  grain(x, S, S, 16, r);
+  return c;
+}
+
+function stripes() {
+  const S = 256, c = canvas(S), x = c.getContext('2d'), r = rng(157);
+  for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#f3e7cf' : '#c8553d'; x.fillRect(i * 32, 0, 32, S); }
+  blotches(x, S, S, 14, '120,90,60', 20, 80, 0.05, 0.12, r);
+  grain(x, S, S, 12, r);
+  return c;
+}
+
+// folha de palmeira (recorte por transparência)
+export function frondCanvas() {
+  const W = 512, H = 192, c = canvas(W, H), x = c.getContext('2d'), r = rng(163);
+  x.lineCap = 'round';
+  for (let i = 0; i < 92; i++) {
+    const t = i / 92, px = 10 + t * 480, L = 88 * Math.sin(Math.PI * Math.min(1, 0.22 + t * 0.8)) + 8;
+    for (const s of [-1, 1]) {
+      x.strokeStyle = shade(['#5f8a3a', '#6f9c45', '#4f7731', '#82a850'][Math.floor(r() * 4)], 0.9 + r() * 0.2);
+      x.lineWidth = 5.5;
+      x.beginPath(); x.moveTo(px, H / 2); x.quadraticCurveTo(px + 16, H / 2 + s * L * 0.55, px + 34 + r() * 10, H / 2 + s * L); x.stroke();
+    }
+  }
+  x.strokeStyle = '#a58d52';
+  x.lineWidth = 6;
+  x.beginPath(); x.moveTo(0, H / 2); x.lineTo(W - 14, H / 2); x.stroke();
   return c;
 }
 
@@ -418,12 +478,15 @@ export function createTextures(renderer) {
     concrete: mk(concrete()),
     tile: mk(tiles()),
     stone: mk(stone()),
-    crate: mk(crate()),
+    crate: mk(planks()),
+    burlap: mk(burlap()),
+    clay: mk(clay()),
+    stripes: mk(stripes()),
     make: mk,
   };
 }
 
 // metros por repetição de cada material (UV em coordenadas de mundo)
 export const TEX_SCALE = {
-  sand: 4, wallA: 4, wallB: 2, wallM: 4, concrete: 2, tile: 2, stone: 2,
+  sand: 5, wallA: 4, wallB: 3, wallM: 9, concrete: 3, tile: 4, stone: 2,
 };

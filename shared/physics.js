@@ -12,15 +12,18 @@ export const P = {
   gravity: 20,
   jumpVel: 6.8,
   stepH: 0.55,
-  friction: 5.2,
-  stopSpeed: 1.9,
-  accel: 6.5,
-  airAccel: 12,
-  airCap: 0.8,
+  friction: 6.2,
+  stopSpeed: 2.0,
+  accel: 8.5,
+  airAccel: 14,
+  airCap: 0.95,
   walkMul: 0.52,
   crouchMul: 0.34,
   maxFall: 40,
-  crouchRate: 8,
+  crouchRate: 7.5,
+  coyote: 0.08,       // ainda pode pular logo depois de sair da beirada
+  cornerSlip: 0.22,   // contorna a quina se só esta pontinha do corpo encostou
+  stepSmooth: 13,     // suavização da câmera em degraus
 };
 
 const EPS = 1e-4;
@@ -76,7 +79,7 @@ export function isOnGround(boxes, s) {
 export function createBody(x, y, z) {
   return {
     x, y, z, vx: 0, vy: 0, vz: 0,
-    h: P.standH, crouching: false, crouchFrac: 0, onGround: false, stepUp: 0,
+    h: P.standH, crouching: false, crouchFrac: 0, onGround: false, stepUp: 0, coyote: 0,
   };
 }
 
@@ -132,6 +135,24 @@ function airAccelerate(s, wx, wz, wish, accel, dt) {
   s.vx += acc * wx; s.vz += acc * wz;
 }
 
+// Encostou de raspão numa quina: desliza o corpo para o lado livre em vez de travar.
+// axis = eixo bloqueado (0=x, 2=z), d = quanto queria andar. Retorna true se contornou.
+function slipCorner(boxes, s, axis, d, dt) {
+  const along = axis === 0 ? s.vx : s.vz, cross = axis === 0 ? s.vz : s.vx;
+  if (Math.abs(along) < 0.8) return false;
+  const ahead = Math.sign(d) * Math.max(Math.abs(d), 0.03);
+  for (let off = 0.04; off <= P.cornerSlip + 1e-6; off += 0.06) {
+    for (const side of cross < 0 ? [-1, 1] : [1, -1]) {
+      if (cross * side < -0.6) continue; // está andando para o outro lado de propósito
+      const x = s.x + (axis === 0 ? ahead : side * off), z = s.z + (axis === 0 ? side * off : ahead);
+      if (playerOverlaps(boxes, x, s.y, z, s.h)) continue;
+      const step = Math.min(off + 0.01, Math.abs(along) * dt * 0.85);
+      return !moveAxis(boxes, s, axis === 0 ? 2 : 0, side * step);
+    }
+  }
+  return false;
+}
+
 function slideMove(boxes, s, dt, jumped) {
   const wasGround = s.onGround;
   const dx = s.vx * dt, dz = s.vz * dt;
@@ -158,8 +179,8 @@ function slideMove(boxes, s, dt, jumped) {
       }
     }
   }
-  if (bx) s.vx = 0;
-  if (bz) s.vz = 0;
+  if (bx && (bz || !slipCorner(boxes, s, 0, dx, dt))) s.vx = 0;
+  if (bz && (bx || !slipCorner(boxes, s, 2, dz, dt))) s.vz = 0;
 
   const dy = s.vy * dt;
   if (dy !== 0) {
@@ -188,8 +209,9 @@ export function stepPlayer(boxes, s, cmd, dt) {
   s.onGround = s.vy <= 0.001 ? isOnGround(boxes, s) : false;
 
   let jumped = false;
-  if (cmd.jump && s.onGround && !cmd.frozen) {
-    s.vy = P.jumpVel; s.onGround = false; jumped = true;
+  if (s.onGround) s.coyote = P.coyote; else s.coyote = Math.max(0, (s.coyote || 0) - dt);
+  if (cmd.jump && s.coyote > 0 && !cmd.frozen) {
+    s.vy = P.jumpVel; s.onGround = false; s.coyote = 0; jumped = true;
   }
   if (s.onGround) applyFriction(s, dt);
 
@@ -214,6 +236,7 @@ export function stepPlayer(boxes, s, cmd, dt) {
     if (s.vy < -P.maxFall) s.vy = -P.maxFall;
   }
   slideMove(boxes, s, dt, jumped);
+  s.stepUp = clamp(s.stepUp * Math.exp(-P.stepSmooth * dt), -0.6, 0.6);
 
   // limites do mapa (segurança)
   s.x = clamp(s.x, P.radius, MAP_W - P.radius);

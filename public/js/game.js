@@ -1,6 +1,8 @@
 // Jogo no cliente: renderização, predição local, armas, interpolação dos outros jogadores.
 import * as THREE from 'three';
-import { PHASE, RULES, TEAM_INFO, INTERP_DELAY_MS, CLIENT_SEND_HZ, PF } from '/shared/constants.js';
+import {
+  PHASE, RULES, TEAM_INFO, INTERP_DELAY_MS, INTERP_MIN_MS, INTERP_MAX_MS, CLIENT_SEND_HZ, PF,
+} from '/shared/constants.js';
 import { WEAPONS, GRENADE_TYPES, isGun, weaponMoveSpeed, itemName } from '/shared/weapons.js';
 import { buildMap, BUY_ZONES, inRect, siteAt } from '/shared/map.js';
 import {
@@ -10,13 +12,19 @@ import { Input } from './input.js';
 import { HUD } from './hud.js';
 import { createTextures } from './textures.js';
 import { buildWorld } from './world.js';
-import { PlayerModel, ViewModel, buildBombModel, buildNadeModel, buildItemModel, setFlashTexture } from './models.js';
+import {
+  PlayerModel, ViewModel, Spring, makeEnvironment, buildBombModel, buildNadeModel, buildItemModel, setFlashTexture,
+} from './models.js';
 import { Effects } from './effects.js';
 
 const STEP = 1 / 120;
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const r4 = (v) => Math.round(v * 10000) / 10000;
+
+const damp = (a, b, rate, dt) => b + (a - b) * Math.exp(-rate * dt);
+// altura dos olhos: agachar acelera e freia em vez de andar em linha reta; degraus são diluídos
+const eyeOffset = (b) => eyeHeight(b.crouchFrac * b.crouchFrac * (3 - 2 * b.crouchFrac)) - b.stepUp;
 
 function lerpAngle(a, b, t) {
   let d = b - a;
@@ -41,7 +49,7 @@ function dirOffset(yaw, pitch, ox, oy) {
   return [d[0] / l, d[1] / l, d[2] / l];
 }
 
-const surfaceOf = (box) => (box.mat === 'crate' ? 'crate' : box.mat === 'ground' ? 'sand' : 'wall');
+const surfaceOf = (box) => (box.mat === 'crate' ? box.look || 'crate' : box.mat === 'ground' ? 'sand' : 'wall');
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -70,7 +78,7 @@ export class Game {
     this.boxes = this.map.boxes;
 
     this.body = createBody(36, 0.02, 64);
-    this.prev = { x: this.body.x, y: this.body.y, z: this.body.z };
+    this.resetView();
     this.yaw = 0;
     this.pitch = 0;
     this.tp = -1;
@@ -85,6 +93,13 @@ export class Game {
     this.stepDist = 0;
     this.lastSend = 0;
     this.snaps = [];
+    this.interpDelay = INTERP_DELAY_MS;
+    this.lags = [];
+    this.wantDelay = INTERP_DELAY_MS;
+    this.zoomVis = 1;
+    this.chGap = 0;
+    this.camDip = new Spring(170, 0.7);
+    this.camRoll = 0;
     this.remote = new Map();
     this.itemMeshes = new Map();
     this.nadeMeshes = new Map();
@@ -122,7 +137,9 @@ export class Game {
     this.effects = new Effects(this.scene, this.tex);
     setFlashTexture(this.effects.flashTex);
     this.world = buildWorld(this.scene, this.map, this.tex, q);
-    this.vm = new ViewModel();
+    const env = makeEnvironment(this.renderer);
+    this.scene.environment = env;
+    this.vm = new ViewModel(env);
     this.vm.setTeam(this.team || 'atk');
     this.bombModel = buildBombModel();
     this.bombModel.visible = false;
@@ -156,16 +173,40 @@ export class Game {
     window.addEventListener('beforeunload', this.beforeUnload);
     this.keepAlive = setInterval(() => { fetch('/healthz', { cache: 'no-store' }).catch(() => {}); }, 240000);
 
-    this.lastFrame = performance.now();
+    this.warmup();
+    this.lastFrame = 0;
     this.frame = this.frame.bind(this);
     this.raf = requestAnimationFrame(this.frame);
     window.__game = this;
   }
 
+  // Sobe modelos e shaders para a placa de vídeo antes de começar, para não engasgar
+  // quando o adversário aparece ou na primeira troca de arma
+  warmup() {
+    const guns = this.vm.warmup();
+    this.vm.scene.add(guns);
+    this.modelPool = ['atk', 'def'].map((t) => new PlayerModel(t));
+    this.modelPool.forEach((m, i) => { m.root.position.set(34 + i * 4, 0, 56); this.scene.add(m.root); });
+    this.camera.position.set(36, 1.6, 64);
+    try {
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.render(this.vm.scene, this.vm.camera);
+    } catch (e) { console.error('[warmup]', e); }
+    this.vm.scene.remove(guns);
+    for (const m of this.modelPool) this.scene.remove(m.root);
+  }
+
+  // Ponto de partida da câmera entre dois passos da física
+  resetView() {
+    const b = this.body;
+    this.prev = { x: b.x, y: b.y, z: b.z, eye: eyeOffset(b) };
+    this.view = [b.x, b.y + this.prev.eye, b.z];
+  }
+
   freshWeaponState() {
     return {
       nextFire: 0, drawEnd: 0, reloading: false, reloadEnd: 0, reloadNext: 0, spray: 0, shots: 0,
-      punchP: 0, punchY: 0, scoped: 0, lastZoom: 1, lastShot: 0, rescopeAt: 0, autoReloadAt: 0,
+      punchP: 0, punchY: 0, kickP: 0, kickY: 0, scoped: 0, lastZoom: 1, lastShot: 0, rescopeAt: 0, autoReloadAt: 0,
       primed: null, afterThrowAt: 0, planting: null, defusing: null,
     };
   }
@@ -349,7 +390,7 @@ export class Game {
     switch (m.t) {
       case 's': {
         m.map = new Map();
-        for (const e of m.p) m.map.set(e[0], e);
+        for (const e of m.p) { m.map.set(e[0], e); this.bufferPose(e, now); }
         this.snaps.push(m);
         if (this.snaps.length > 90) this.snaps.shift();
         break;
@@ -424,6 +465,7 @@ export class Game {
         break;
       case 'leave': {
         this.players.delete(m.id);
+        if (this.poses) this.poses.delete(m.id);
         const r = this.remote.get(m.id);
         if (r) { this.scene.remove(r.model.root); this.remote.delete(m.id); }
         break;
@@ -518,11 +560,11 @@ export class Game {
     if (m.fix) {
       this.body.x = m.x; this.body.y = m.y; this.body.z = m.z;
       this.body.vx = this.body.vy = this.body.vz = 0;
-      this.prev = { x: m.x, y: m.y, z: m.z };
+      this.resetView();
       return;
     }
     this.body = createBody(m.x, m.y, m.z);
-    this.prev = { x: m.x, y: m.y, z: m.z };
+    this.resetView();
     this.accum = 0;
     this.yaw = m.yaw;
     this.pitch = 0;
@@ -571,7 +613,7 @@ export class Game {
     }
     this.audio.hurt(m.zone === 'head', this.helmet);
     if (m.by && m.by !== this.myId) {
-      this.ws.punchP += Math.min(0.045, m.amt * 0.0011);
+      this.ws.kickP += Math.min(0.045, m.amt * 0.0011);
       this.body.vx *= 0.5;
       this.body.vz *= 0.5;
     }
@@ -739,12 +781,14 @@ export class Game {
     this.switchTo(order[(i + dir + order.length) % order.length]);
   }
 
+  // A bala sai exatamente de onde a câmera está
   eyePos() {
-    return [this.body.x, this.body.y + eyeHeight(this.body.crouchFrac), this.body.z];
+    return this.view.slice();
   }
 
+  // Instante do servidor em que os outros jogadores estão sendo desenhados
   renderTime() {
-    return this.net.serverNow() - INTERP_DELAY_MS;
+    return this.rt || this.net.serverNow() - this.interpDelay;
   }
 
   muzzleWorld() {
@@ -840,9 +884,9 @@ export class Game {
     }
     // recuo
     const grow = 1 + (w.recoilGrow || 0) * Math.min(ws.shots - 1, 10);
-    ws.punchP = Math.min(0.26, ws.punchP + w.recoil * grow);
+    ws.kickP += Math.max(0, Math.min(0.26 - ws.punchP - ws.kickP, w.recoil * grow));
     const side = ws.shots > 5 ? Math.sin(ws.shots * 0.75) * 0.9 : Math.random() * 2 - 1;
-    ws.punchY += side * (w.recoilH || 0) * (1 + Math.min(ws.shots, 10) * 0.12);
+    ws.kickY += side * (w.recoilH || 0) * (1 + Math.min(ws.shots, 10) * 0.12);
     ws.spray = Math.min(w.sprayMax || 0, ws.spray + (w.sprayGrow || 0));
 
     this.net.send({ t: 'fire', o: eye.map(r3), d: dirs.map((d) => d.map(r4)), rt: Math.round(this.renderTime()), w: g.wid });
@@ -992,27 +1036,35 @@ export class Game {
 
   // ---------- quadro ----------
 
-  frame() {
+  // ts = hora do quadro dada pelo navegador, alinhada ao monitor. Medir com performance.now()
+  // aqui dentro oscila alguns ms e faz o movimento tremer mesmo com FPS cheio.
+  frame(ts) {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.frame);
     const now = performance.now();
-    let dt = (now - this.lastFrame) / 1000;
-    this.lastFrame = now;
+    if (!this.lastFrame) this.lastFrame = ts - 16;
+    let dt = (ts - this.lastFrame) / 1000;
     if (dt <= 0) return;
+    this.lastFrame = ts;
     if (dt > 0.1) dt = 0.1;
+    this.net.slew(dt);
+    this.turnX = 0;
+    this.turnY = 0;
     this.fps = this.fps * 0.95 + (1 / dt) * 0.05;
     try {
       this.processInput(now, dt);
       this.simulate(now, dt);
+      this.updateView(dt);
       this.updateWeapon(now, dt);
       this.sendState(now);
       this.updateRemotes(dt, now);
       this.updateWorldObjects(dt, now);
       this.updateCamera(now, dt);
       this.effects.update(dt, now);
+      const b = this.body, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
       this.vm.update(dt, now, {
-        speed: this.alive ? Math.hypot(this.body.vx, this.body.vz) : 0, ground: this.body.onGround,
-        dx: this.input.dx, dy: this.input.dy, crouchBob: -0.012 * this.body.crouchFrac,
+        speed: this.alive ? Math.hypot(b.vx, b.vz) : 0, ground: b.onGround, dx: this.turnX, dy: this.turnY,
+        fwd: -b.vx * sy - b.vz * cy, lat: b.vx * cy - b.vz * sy, vy: b.vy, crouch: b.crouchFrac,
       });
       this.updateListener();
       this.updateHUD(now, dt);
@@ -1029,9 +1081,13 @@ export class Game {
     if (inp.locked && !this.buyOpen) {
       let sens = this.settings.sens * 0.000384;
       const w = this.curWeapon();
-      if (this.alive && this.ws.scoped && w.zoom) sens *= this.settings.zoomSens / w.zoom[this.ws.scoped - 1];
-      this.yaw = wrapAngle(this.yaw - inp.dx * sens);
+      // acompanha o zoom que está na tela, inclusive durante a transição
+      if (this.alive && w.zoom && this.zoomVis > 1.001) sens *= lerp(1, this.settings.zoomSens, this.ws.scoped ? 1 : 0) / this.zoomVis;
+      this.turnX = inp.dx * sens;
+      this.yaw = wrapAngle(this.yaw - this.turnX);
+      const before = this.pitch;
       this.pitch = clamp(this.pitch - inp.dy * sens * (this.settings.invert ? -1 : 1), -1.55, 1.55);
+      this.turnY = before - this.pitch;
     }
     if (this.role !== 'player' || !this.alive) {
       if (this.role === 'spec' || !this.alive) {
@@ -1070,21 +1126,22 @@ export class Game {
     let steps = 0;
     while (this.accum >= STEP && steps < 24) {
       this.prev.x = this.body.x; this.prev.y = this.body.y; this.prev.z = this.body.z;
+      this.prev.eye = eyeOffset(this.body);
       const wasGround = this.body.onGround;
       const vy = this.body.vy;
       const jumped = stepPlayer(this.boxes, this.body, {
         fwd, side, jump: now < this.jumpBuf, crouch, walk, yaw: this.yaw, maxSpeed, frozen,
       }, STEP);
-      if (jumped) this.jumpBuf = 0;
-      if (!wasGround && this.body.onGround && vy < -5) {
-        this.audio.land(null, Math.min(0.5, -vy * 0.04));
+      if (jumped) { this.jumpBuf = 0; this.vm.jumped(); }
+      if (!wasGround && this.body.onGround && vy < -2.5) {
+        if (vy < -5) this.audio.land(null, Math.min(0.5, -vy * 0.04));
         this.vm.landed(-vy);
+        this.camDip.v -= Math.min(0.85, -vy * 0.085);
       }
       this.accum -= STEP;
       steps++;
     }
     if (steps >= 24) this.accum = 0;
-    this.body.stepUp = clamp(this.body.stepUp * Math.exp(-dt * 13), -0.6, 0.6);
     const sp = Math.hypot(this.body.vx, this.body.vz);
     if (this.body.onGround && sp > 3.3 && !this.body.crouching && !walk) {
       this.stepDist += sp * dt;
@@ -1092,9 +1149,24 @@ export class Game {
     }
   }
 
+  // Olhos do jogador entre o passo anterior e o atual da física
+  updateView(dt) {
+    if (this.role !== 'player' || !this.alive) return;
+    const b = this.body, p = this.prev, a = clamp(this.accum / STEP, 0, 1);
+    this.view[0] = lerp(p.x, b.x, a);
+    this.view[1] = lerp(p.y + p.eye, b.y + eyeOffset(b), a) + clamp(this.camDip.step(0, dt), -0.07, 0.02);
+    this.view[2] = lerp(p.z, b.z, a);
+    const lat = b.vx * Math.cos(this.yaw) - b.vz * Math.sin(this.yaw);
+    this.camRoll = damp(this.camRoll, b.onGround ? -lat * 0.0014 : 0, 9, dt);
+  }
+
   updateWeapon(now, dt) {
     const ws = this.ws;
     const w = this.curWeapon();
+    // o coice sobe a mira em ~50 ms em vez de teleportar
+    const kf = 1 - Math.exp(-44 * dt);
+    ws.punchP += ws.kickP * kf; ws.kickP *= 1 - kf;
+    ws.punchY += ws.kickY * kf; ws.kickY *= 1 - kf;
     const rec = w.recoilRecover || 6;
     const firing = now - ws.lastShot < (w.rate || 0.1) * 1000 * 1.3;
     const k = Math.exp(-rec * dt * (firing ? 0.3 : 1));
@@ -1141,12 +1213,15 @@ export class Game {
 
   sendState(now) {
     if (!this.alive || this.role !== 'player' || this.tp < 0) return;
-    if (now - this.lastSend < 1000 / CLIENT_SEND_HZ - 1) return;
-    this.lastSend = now;
+    // cadência fixa: o que passou do intervalo desconta do próximo
+    const every = 1000 / CLIENT_SEND_HZ;
+    if (now - this.lastSend < every - 1.5) return;
+    this.lastSend = now - this.lastSend > every * 3 ? now : this.lastSend + every;
     const b = this.body;
     this.net.send({
       t: 'st', tp: this.tp, p: [r3(b.x), r3(b.y), r3(b.z)], v: [r2(b.vx), r2(b.vy), r2(b.vz)],
       yaw: r3(this.yaw), pitch: r3(this.pitch), c: r2(b.crouchFrac), g: b.onGround ? 1 : 0,
+      ct: Math.round((this.lastFrame + this.net.offset - this.accum * 1000) * 10) / 10,
     });
   }
 
@@ -1165,19 +1240,62 @@ export class Game {
     return { a, b, k };
   }
 
+  // Guarda as posições de cada adversário na linha do tempo dele. O servidor recolhe as
+  // amostras em outro ritmo; usar a hora da amostra (e não a do pacote) tira os trancos.
+  bufferPose(e, now) {
+    if (e[0] === this.myId) return;
+    this.poses = this.poses || new Map();
+    let buf = this.poses.get(e[0]);
+    if (!buf) { buf = []; this.poses.set(e[0], buf); }
+    const t = e[9], last = buf[buf.length - 1];
+    if (last && t <= last[9]) { buf[buf.length - 1] = e; return; }
+    const lag = now + this.net.offset - t;
+    if (e[7] & PF.ALIVE) { this.lags.push(lag); if (this.lags.length > 150) this.lags.shift(); }
+    buf.push(e);
+    while (buf.length > 90) buf.shift();
+  }
+
+  // Par de amostras em volta do instante desenhado
+  posePair(id, rt) {
+    const buf = this.poses && this.poses.get(id);
+    if (!buf || !buf.length) return null;
+    let i = buf.length - 1;
+    while (i > 0 && buf[i][9] > rt) i--;
+    const a = buf[i], b = buf[i + 1] || a, before = buf[i - 1];
+    // o próximo pacote atrasou: segue no mesmo rumo por um instante em vez de congelar
+    if (a === b && before && rt > a[9] && (a[7] & PF.ALIVE) && a[9] - before[9] < 80 && Math.hypot(a[1] - before[1], a[3] - before[3]) < 1) {
+      return { a: before, b: a, k: 1 + Math.min(60, rt - a[9]) / (a[9] - before[9]) };
+    }
+    // renasceu ou foi corrigido: pula direto, sem atravessar o mapa
+    if (Math.hypot(a[1] - b[1], a[3] - b[3]) > 3 || (a[7] & PF.ALIVE) !== (b[7] & PF.ALIVE)) return { a: b, b, k: 0 };
+    return { a, b, k: b[9] > a[9] ? clamp((rt - a[9]) / (b[9] - a[9]), 0, 1) : 0 };
+  }
+
   updateRemotes(dt, now) {
+    // atraso do desenho: o bastante para 98% das amostras recentes chegarem a tempo (um pico
+    // isolado não conta). Curto em rede boa, maior em rede ruim, e muda devagar.
+    if (this.lags.length > 20 && now - (this.lagAt || 0) > 250) {
+      this.lagAt = now;
+      const sorted = [...this.lags].sort((p, q) => p - q);
+      this.wantDelay = clamp(sorted[Math.floor(sorted.length * 0.98)] + 1000 / 60 + 4, INTERP_MIN_MS, INTERP_MAX_MS);
+    }
+    this.interpDelay += clamp(this.wantDelay - this.interpDelay, -dt * 50, dt * 80);
+    this.rt = this.lastFrame + this.net.offset - this.interpDelay;
     const ip = this.interpPair();
     if (!ip) return;
     const { a, b, k } = ip;
     const seen = new Set();
-    for (const [id, pb] of b.map) {
+    for (const id of b.map.keys()) {
       if (id === this.myId) continue;
-      const pa = a.map.get(id) || pb;
+      const pp = this.posePair(id, this.rt);
+      if (!pp) continue;
+      const pa = pp.a, pb = pp.b, k = pp.k;
       seen.add(id);
       let r = this.remote.get(id);
       const info = this.players.get(id);
       if (!r) {
-        const model = new PlayerModel(info ? info.team : 'atk');
+        const model = this.modelPool.pop() || new PlayerModel('atk');
+        model.setTeam(info ? info.team : 'atk');
         this.scene.add(model.root);
         r = { model, pose: null, alive: true, flags: 0, stepDist: 0, airT: 0, lastPos: null, speed: 0, defuseTick: 0 };
         this.remote.set(id, r);
@@ -1190,8 +1308,6 @@ export class Game {
       const alive = !!(flags & PF.ALIVE);
       if (r.lastPos) {
         const moved = Math.hypot(pose.x - r.lastPos.x, pose.z - r.lastPos.z);
-        const inst = dt > 0 ? moved / dt : 0;
-        r.speed = r.speed * 0.8 + Math.min(inst, 12) * 0.2;
         if ((flags & PF.STEP) && alive) {
           r.stepDist += moved;
           if (r.stepDist > 1.8) { r.stepDist = 0; this.audio.step([pose.x, pose.y + 0.1, pose.z], 1.1); }
@@ -1209,9 +1325,13 @@ export class Game {
       if (info && r.model.team !== info.team) r.model.setTeam(info.team);
       r.model.root.visible = true;
       r.model.setWeapon(pb[8]);
+      const span = (pb[9] - pa[9]) / 1000;
+      if (span > 0.001) { r.vx = (pb[1] - pa[1]) / span; r.vz = (pb[3] - pa[3]) / span; } else if (!(pb[7] & PF.STEP)) { r.vx = 0; r.vz = 0; }
+      r.speed = Math.hypot(r.vx || 0, r.vz || 0);
       r.model.update(dt, {
         x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, pitch: pose.pitch, crouch: pose.crouch,
         speed: r.speed, ground: !!(flags & PF.GROUND), alive, planting: !!(flags & PF.PLANT), defusing: !!(flags & PF.DEFUSE),
+        reloading: !!(flags & PF.RELOAD), vx: r.vx || 0, vz: r.vz || 0,
       }, now);
     }
     for (const [id, r] of this.remote) {
@@ -1308,10 +1428,8 @@ export class Game {
     const cam = this.camera;
     const ws = this.ws;
     if (this.role === 'player' && this.alive) {
-      const a = clamp(this.accum / STEP, 0, 1);
-      const x = lerp(this.prev.x, this.body.x, a), y = lerp(this.prev.y, this.body.y, a), z = lerp(this.prev.z, this.body.z, a);
-      cam.position.set(x, y + eyeHeight(this.body.crouchFrac) - this.body.stepUp, z);
-      cam.rotation.set(this.pitch + ws.punchP, this.yaw + ws.punchY, 0);
+      cam.position.set(this.view[0], this.view[1], this.view[2]);
+      cam.rotation.set(this.pitch + ws.punchP, this.yaw + ws.punchY, this.camRoll);
     } else if (this.role === 'player') {
       const t = now - this.deathAt;
       const killer = this.remote.get(this.killerId);
@@ -1362,7 +1480,9 @@ export class Game {
     const w = this.curWeapon();
     const zoom = this.alive && ws.scoped && w.zoom ? w.zoom[ws.scoped - 1] : 1;
     const base = this.settings.fov;
-    const fov = zoom > 1 ? (2 * Math.atan(Math.tan((base * Math.PI) / 360) / zoom) * 180) / Math.PI : base;
+    this.zoomVis = Math.exp(damp(Math.log(this.zoomVis), Math.log(zoom), 24, dt));
+    if (Math.abs(this.zoomVis - zoom) < 0.002) this.zoomVis = zoom;
+    const fov = this.zoomVis > 1 ? (2 * Math.atan(Math.tan((base * Math.PI) / 360) / this.zoomVis) * 180) / Math.PI : base;
     if (Math.abs(cam.fov - fov) > 0.01) {
       cam.fov = fov;
       cam.updateProjectionMatrix();
@@ -1445,7 +1565,8 @@ export class Game {
       const H = this.canvas.clientHeight;
       gap += (Math.tan(sp) * (H / 2)) / Math.tan((this.camera.fov * Math.PI) / 360);
     }
-    hud.crosshair(gap, showCh, this.settings.chColor, this.settings.chSize, this.settings.chDot);
+    this.chGap = damp(this.chGap, gap, 26, dt);
+    hud.crosshair(this.chGap, showCh, this.settings.chColor, this.settings.chSize, this.settings.chDot);
     hud.setScope(this.role === 'player' && this.alive && scoped && w.type === 'sniper');
 
     // inimigo na mira + minimapa

@@ -5,6 +5,7 @@ export class Net {
     this.ws = null;
     this.onMessage = null;
     this.offset = 0;       // serverTime ≈ performance.now() + offset
+    this.target = 0;       // para onde o relógio está deslizando
     this.rtt = 0;
     this.samples = [];
     this.synced = false;
@@ -48,10 +49,13 @@ export class Net {
   }
 
   setOffset(off, hard) {
-    if (hard || !this.synced) { this.offset = off; this.synced = true; return; }
-    const diff = off - this.offset;
-    if (Math.abs(diff) > 80) this.offset = off;
-    else this.offset += diff * 0.15;
+    this.target = off;
+    if (hard || !this.synced || Math.abs(off - this.offset) > 80) { this.offset = off; this.synced = true; }
+  }
+
+  // Corrige o relógio aos poucos, quadro a quadro: um salto faria o adversário dar um tranco
+  slew(dt) {
+    this.offset += (this.target - this.offset) * (1 - Math.exp(-dt * 0.8));
   }
 
   handlePong(m) {

@@ -20,6 +20,7 @@ export class Input {
     this.locked = false;
     this.typing = false;
     this.raw = true;
+    this.rawActive = false;     // o navegador aceitou a entrada bruta
     this.onKey = null;          // (code, event) => boolean (true = consumido)
     this.onLockChange = null;   // (locked) => void
     this.handlers = [];
@@ -50,7 +51,9 @@ export class Input {
     on(document, 'mousemove', (e) => {
       if (!this.locked) return;
       const mx = e.movementX || 0, my = e.movementY || 0;
-      if (Math.abs(mx) > 600 || Math.abs(my) > 600) return; // descarta picos do navegador
+      // Sem entrada bruta o navegador às vezes inventa um pico; com ela, valor alto é giro rápido de verdade
+      const max = this.rawActive ? 6000 : 600;
+      if (Math.abs(mx) > max || Math.abs(my) > max) return;
       this.dx += mx;
       this.dy += my;
     });
@@ -77,10 +80,11 @@ export class Input {
 
   lock() {
     if (this.locked) return;
+    this.rawActive = false;
     try {
       const p = this.raw ? this.target.requestPointerLock({ unadjustedMovement: true }) : this.target.requestPointerLock();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {
+      if (p && typeof p.then === 'function') {
+        p.then(() => { this.rawActive = this.raw; }, () => {
           try {
             const p2 = this.target.requestPointerLock();
             if (p2 && typeof p2.catch === 'function') p2.catch(() => {});

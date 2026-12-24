@@ -2,10 +2,12 @@
 
 export const GAME_NAME = 'Duelo Tático';
 
-export const SERVER_TICK_HZ = 30;      // snapshots por segundo
-export const CLIENT_SEND_HZ = 30;      // estado do jogador enviado por segundo
-export const INTERP_DELAY_MS = 100;    // atraso de interpolação dos outros jogadores
-export const MAX_REWIND_MS = 350;      // compensação de lag máxima
+export const SERVER_TICK_HZ = 60;      // snapshots por segundo
+export const CLIENT_SEND_HZ = 60;      // estado do jogador enviado por segundo
+export const INTERP_DELAY_MS = 100;    // atraso de interpolação inicial; o cliente ajusta à conexão
+export const INTERP_MIN_MS = 45;
+export const INTERP_MAX_MS = 260;
+export const MAX_REWIND_MS = 420;      // compensação de lag máxima
 export const MAX_ACTIVE_PLAYERS = 2;   // 1v1
 export const MAX_SPECTATORS = 6;
 

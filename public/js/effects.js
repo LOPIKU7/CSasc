@@ -308,8 +308,12 @@ export class Effects {
   }
 
   impact(p, n, surface = 'wall') {
-    this.decals.add(p, n, 0.06 + Math.random() * 0.025);
-    const col = surface === 'crate' ? [0.55, 0.38, 0.2] : surface === 'sand' ? [0.78, 0.65, 0.45] : [0.72, 0.66, 0.56];
+    // tambor e saco de areia são curvos: a marca ficaria flutuando. No rodapé ela sai um pouco da parede.
+    if (surface !== 'barrel' && surface !== 'sack') {
+      const out = surface === 'wall' && !n[1] && p[1] < 0.46 ? 0.053 : 0;
+      this.decals.add([p[0] + n[0] * out, p[1], p[2] + n[2] * out], n, 0.06 + Math.random() * 0.025);
+    }
+    const col = surface === 'crate' ? [0.55, 0.38, 0.2] : surface === 'sand' || surface === 'sack' ? [0.78, 0.65, 0.45] : surface === 'barrel' ? [0.4, 0.38, 0.36] : [0.72, 0.66, 0.56];
     for (let i = 0; i < 7; i++) {
       this.dust.add({
         x: p[0] + n[0] * 0.05, y: p[1] + n[1] * 0.05, z: p[2] + n[2] * 0.05,

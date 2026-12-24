@@ -167,7 +167,7 @@ export class Room {
       x: 0, y: 0, z: 0, yaw: 0, pitch: 0, crouch: 0, onGround: true, vx: 0, vy: 0, vz: 0, scoped: 0,
       inv: emptyInventory(), cur: 'knife',
       tp: 0, lastFire: 0, lastThrow: 0, reloading: false, reloadEnd: 0, reloadNext: 0, drawEnd: 0,
-      planting: null, defusing: null, hist: [], respawnAt: 0, rejects: 0,
+      planting: null, defusing: null, hist: [], stT: 0, respawnAt: 0, rejects: 0,
       rateWindow: 0, rateCount: 0, lastChat: 0,
     };
     this.clients.set(c.id, c);
@@ -292,6 +292,7 @@ export class Room {
     p.vx = 0; p.vy = 0; p.vz = 0; p.onGround = true;
     p.tp++;
     p.hist = [];
+    p.stT = now();
     p.rejects = 0;
     this.send(p, { t: 'spawn', x: p.x, y: p.y, z: p.z, yaw: p.yaw, tp: p.tp });
   }
@@ -424,11 +425,9 @@ export class Room {
     this.updateItems(dt, t);
     if (this.smokes.length) this.smokes = this.smokes.filter((s) => s.until > t);
 
-    // histórico para compensação de lag + snapshot
+    // snapshot (cada jogador leva a hora em que aquela posição valia no computador dele)
     const players = [];
     for (const p of this.players()) {
-      p.hist.push({ t, x: p.x, y: p.y, z: p.z, yaw: p.yaw, crouch: p.crouch });
-      while (p.hist.length > 2 && t - p.hist[0].t > 1000) p.hist.shift();
       let f = 0;
       if (p.alive) f |= PF.ALIVE;
       if (p.onGround) f |= PF.GROUND;
@@ -438,7 +437,7 @@ export class Room {
       if (p.scoped) f |= PF.SCOPED;
       if (p.reloading) f |= PF.RELOAD;
       const w = weaponOfSlot(p, p.cur);
-      players.push([p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), r2(p.crouch), f, w ? w.id : 'knife']);
+      players.push([p.id, r3(p.x), r3(p.y), r3(p.z), r3(p.yaw), r3(p.pitch), r2(p.crouch), f, w ? w.id : 'knife', Math.round(p.stT * 10) / 10]);
     }
     const snap = {
       t: 's', st: Math.round(t * 10) / 10, p: players,
@@ -489,7 +488,10 @@ export class Room {
     if (Array.isArray(m.v) && m.v.length === 3 && m.v.every(finite)) {
       c.vx = clamp(m.v[0], -30, 30); c.vy = clamp(m.v[1], -40, 30); c.vz = clamp(m.v[2], -30, 30);
     }
-    if (this.phase === PHASE.FREEZE) { c.vx = 0; c.vz = 0; return; }
+    // hora da amostra segundo o cliente, limitada: é ela que deixa o movimento liso para o outro lado
+    const t = now();
+    c.stT = Math.min(t, Math.max(c.stT + 0.5, finite(m.ct) ? clamp(m.ct, t - 250, t) : t));
+    if (this.phase === PHASE.FREEZE) { c.vx = 0; c.vz = 0; this.record(c); return; }
     const [x, y, z] = m.p;
     const bad = x < 0 || x > MAP_W || z < 0 || z > MAP_D || y < -1 || y > 12
       || Math.hypot(x - c.x, z - c.z) > 2.5 || Math.abs(y - c.y) > 3
@@ -505,6 +507,14 @@ export class Room {
     }
     c.rejects = 0;
     c.x = x; c.y = y; c.z = z;
+    this.record(c);
+  }
+
+  // Histórico de posições para a compensação de lag
+  record(c) {
+    const h = c.hist;
+    h.push({ t: c.stT, x: c.x, y: c.y, z: c.z, yaw: c.yaw, crouch: c.crouch });
+    while (h.length > 2 && c.stT - h[0].t > 1000) h.shift();
   }
 
   poseAt(p, rt) {
